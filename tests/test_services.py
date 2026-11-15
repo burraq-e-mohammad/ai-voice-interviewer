@@ -141,6 +141,45 @@ def test_llm_evaluate_extracts_numeric_score() -> None:
     assert "Excellent clarity." in report
 
 
+def test_llm_prompt_includes_distraction_and_reask_directive() -> None:
+    profile = CandidateProfile(name="Jordan", position="Backend Engineer", company="Stripe")
+    llm = make_llm(FakeChatClient())
+
+    prompt = llm.build_interviewer_prompt(
+        profile,
+        turn=3,
+        max_turns=20,
+        last_question="How do you handle idempotency in payment webhooks?",
+    )
+
+    assert "HANDLING DISTRACTIONS, WRONG INFORMATION & EVASIONS" in prompt
+    assert "DO NOT CHANGE THE QUESTION" in prompt
+    assert "RE-ASK THE SAME QUESTION" in prompt
+    assert "How do you handle idempotency in payment webhooks?" in prompt
+
+
+def test_llm_generate_reply_injects_last_assistant_question_into_prompt() -> None:
+    client = FakeChatClient()
+    profile = CandidateProfile(name="Jordan", position="Backend Engineer", company="Stripe")
+    history = [
+        Message("assistant", "Welcome! Let's begin."),
+        Message("user", "Thank you, ready."),
+        Message("assistant", "How would you design a distributed rate limiter?"),
+    ]
+
+    make_llm(client).generate_reply(
+        "Did you know that computers run on steam power?",
+        history=history,
+        profile=profile,
+        turn=2,
+    )
+
+    system_prompt = client.last_request["messages"][0]["content"]
+    assert "CURRENT PENDING QUESTION" in system_prompt
+    assert "How would you design a distributed rate limiter?" in system_prompt
+    assert "RE-ASK THIS EXACT QUESTION" in system_prompt
+
+
 # --- Text-to-Speech -----------------------------------------------------------
 
 

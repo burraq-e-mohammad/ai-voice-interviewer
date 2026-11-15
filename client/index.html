@@ -20,32 +20,49 @@
   <!-- SCREEN 1: Candidate Setup & Profiling (Modernized UI)    -->
   <!-- ======================================================== -->
   <main id="startScreen" class="screen setup-screen">
+    <!-- Animated Background Orbs -->
+    <div class="bg-orbs" aria-hidden="true">
+      <div class="orb orb-1"></div>
+      <div class="orb orb-2"></div>
+      <div class="orb orb-3"></div>
+    </div>
+
+    <!-- Floating Particle Grid -->
+    <div class="particle-grid" aria-hidden="true"></div>
+
     <div class="setup-container">
       <header class="setup-header">
         <!-- Top Pill Badge -->
         <div class="badge-pill">
           <span class="badge-dot"></span>
-          <span>Next-Gen Voice Interview Simulator</span>
+          <span>AI-Powered Interview Simulator</span>
         </div>
 
         <!-- Modern AI Voice Emblem -->
         <div class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 54 54" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="27" cy="27" r="25" stroke="url(#logoGlow)" stroke-width="2.5" fill="rgba(37, 99, 235, 0.12)" />
-            <rect x="13" y="21" width="3" height="12" rx="1.5" fill="#60a5fa" />
-            <rect x="19" y="15" width="3" height="24" rx="1.5" fill="#93c5fd" />
-            <rect x="25" y="10" width="4" height="34" rx="2" fill="#3b82f6" />
-            <rect x="32" y="15" width="3" height="24" rx="1.5" fill="#93c5fd" />
-            <rect x="38" y="21" width="3" height="12" rx="1.5" fill="#60a5fa" />
-            <circle cx="27" cy="27" r="5" fill="#2563eb" stroke="#fff" stroke-width="2" />
-            <defs>
-              <linearGradient id="logoGlow" x1="4" y1="4" x2="50" y2="50" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#93c5fd" />
-                <stop offset="0.5" stop-color="#3b82f6" />
-                <stop offset="1" stop-color="#1d4ed8" />
-              </linearGradient>
-            </defs>
-          </svg>
+          <div class="logo-ring">
+            <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="logoGrad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#a78bfa" />
+                  <stop offset="0.5" stop-color="#6366f1" />
+                  <stop offset="1" stop-color="#3b82f6" />
+                </linearGradient>
+                <linearGradient id="barGrad" x1="12" y1="18" x2="52" y2="46" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#c4b5fd" />
+                  <stop offset="1" stop-color="#818cf8" />
+                </linearGradient>
+              </defs>
+              <circle cx="32" cy="32" r="30" stroke="url(#logoGrad)" stroke-width="2" fill="rgba(99, 102, 241, 0.08)" />
+              <rect x="16" y="25" width="3.5" height="14" rx="1.75" fill="url(#barGrad)" opacity="0.7" />
+              <rect x="22" y="19" width="3.5" height="26" rx="1.75" fill="url(#barGrad)" opacity="0.85" />
+              <rect x="28" y="13" width="4" height="38" rx="2" fill="url(#logoGrad)" />
+              <rect x="34.5" y="19" width="3.5" height="26" rx="1.75" fill="url(#barGrad)" opacity="0.85" />
+              <rect x="40.5" y="25" width="3.5" height="14" rx="1.75" fill="url(#barGrad)" opacity="0.7" />
+              <circle cx="30" cy="32" r="4.5" fill="#6366f1" />
+              <circle cx="30" cy="32" r="2" fill="#fff" />
+            </svg>
+          </div>
         </div>
 
         <h1>AI Voice Interviewer</h1>
@@ -55,7 +72,9 @@
       <form id="profileForm" class="setup-form" onsubmit="return false;">
         <!-- Section 1: Role & Candidate Specifications -->
         <div class="section-legend">
-          <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14" aria-hidden="true"><path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd" /></svg>
+          <div class="section-icon">
+            <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14" aria-hidden="true"><path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd" /></svg>
+          </div>
           <span>Candidate & Target Role</span>
         </div>
 
@@ -63,11 +82,15 @@
         <div class="form-row">
           <div class="form-group">
             <label for="candidateName">Candidate Name</label>
-            <input id="candidateName" type="text" placeholder="e.g. Alex Morgan" required autocomplete="name" />
+            <div class="input-wrapper">
+              <input id="candidateName" type="text" placeholder="e.g. Alex Morgan" required autocomplete="name" />
+            </div>
           </div>
           <div class="form-group">
             <label for="targetPosition">Target Position / Role</label>
-            <input id="targetPosition" type="text" placeholder="e.g. Senior Software Engineer" required />
+            <div class="input-wrapper">
+              <input id="targetPosition" type="text" placeholder="e.g. Senior Software Engineer" required />
+            </div>
           </div>
         </div>
 
@@ -75,29 +98,37 @@
         <div class="form-row">
           <div class="form-group">
             <label for="seniorityLevel">Seniority Level</label>
-            <select id="seniorityLevel">
-              <option value="Junior">Junior (0 - 2 years)</option>
-              <option value="Mid-Level">Mid-Level (3 - 5 years)</option>
-              <option value="Senior" selected>Senior (5+ years)</option>
-              <option value="Lead / Staff">Lead / Principal (8+ years)</option>
-            </select>
+            <div class="input-wrapper">
+              <select id="seniorityLevel">
+                <option value="Junior">Junior (0 - 2 years)</option>
+                <option value="Mid-Level">Mid-Level (3 - 5 years)</option>
+                <option value="Senior" selected>Senior (5+ years)</option>
+                <option value="Lead / Staff">Lead / Principal (8+ years)</option>
+              </select>
+            </div>
           </div>
           <div class="form-group">
             <label for="targetCompany">Target Company</label>
-            <input id="targetCompany" type="text" placeholder="e.g. Google, Amazon, Meta, Stripe, Netflix" required />
+            <div class="input-wrapper">
+              <input id="targetCompany" type="text" placeholder="e.g. Google, Amazon, Meta, Stripe, Netflix" required />
+            </div>
           </div>
         </div>
 
         <!-- Section 2: Technical Competencies & Materials -->
         <div class="section-legend" style="margin-top: 10px;">
-          <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M7 3a1 1 0 000 2h6a1 1 0 100-2H7zM4 7a1 1 0 011-1h10a1 1 0 110 2H5a1 1 0 01-1-1zM2 11a2 2 0 012-2h12a2 2 0 012 2v4a2 2 0 01-2 2H4a2 2 0 01-2-2v-4z" /></svg>
+          <div class="section-icon">
+            <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M7 3a1 1 0 000 2h6a1 1 0 100-2H7zM4 7a1 1 0 011-1h10a1 1 0 110 2H5a1 1 0 01-1-1zM2 11a2 2 0 012-2h12a2 2 0 012 2v4a2 2 0 01-2 2H4a2 2 0 01-2-2v-4z" /></svg>
+          </div>
           <span>Competencies, Resume & Requirements</span>
         </div>
 
         <!-- Row 3: Key Skills & Technologies -->
         <div class="form-group">
           <label for="candidateSkills">Key Skills & Core Technologies</label>
-          <input id="candidateSkills" type="text" placeholder="e.g. Python, FastAPI, React, System Design, PostgreSQL, Kubernetes" />
+          <div class="input-wrapper">
+            <input id="candidateSkills" type="text" placeholder="e.g. Python, FastAPI, React, System Design, PostgreSQL, Kubernetes" />
+          </div>
         </div>
 
         <!-- Row 4: Resume Upload (PDF, DOCX, TXT delivered to LLM) -->
@@ -120,11 +151,12 @@
         <!-- Row 5: Job Description -->
         <div class="form-group">
           <label for="jobDescription">Target Job Description <span class="hint">(paste requirements, tech stack, or JD highlights)</span></label>
-          <textarea id="jobDescription" rows="3" placeholder="Paste the target job description, core competencies, tech stack, and responsibilities here..."></textarea>
+          <textarea id="jobDescription" rows="6" placeholder="Paste the target job description, core competencies, tech stack, and responsibilities here..."></textarea>
         </div>
 
         <div class="action-footer">
           <button id="startBtn" class="start-btn" type="button">
+            <div class="btn-glow"></div>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
             <span>Begin Voice Interview</span>
           </button>
@@ -132,14 +164,17 @@
 
           <!-- Feature Highlights Bar -->
           <div class="setup-feature-pills">
-            <span class="feature-pill">🎙️ 20 Spoken Questions</span>
-            <span class="feature-pill">⏱️ 30-Min Countdown</span>
-            <span class="feature-pill">🏢 Target Company Standards</span>
-            <span class="feature-pill">📊 Scorecard & Insights</span>
+            <span class="feature-pill"><span class="feature-icon">🎙️</span> 20 Spoken Questions</span>
+            <span class="feature-pill"><span class="feature-icon">⏱️</span> 30-Min Countdown</span>
+            <span class="feature-pill"><span class="feature-icon">🏢</span> Target Company Standards</span>
+            <span class="feature-pill"><span class="feature-icon">📊</span> Scorecard & Insights</span>
           </div>
         </div>
       </form>
     </div>
+
+    <!-- Bottom decorative line -->
+    <div class="setup-footer-line" aria-hidden="true"></div>
   </main>
 
   <!-- ======================================================== -->

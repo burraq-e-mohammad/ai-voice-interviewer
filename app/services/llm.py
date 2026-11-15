@@ -44,7 +44,13 @@ class LLMService:
 
             self._client = Groq(api_key=api_key, timeout=timeout_seconds, max_retries=2)
 
-    def build_interviewer_prompt(self, profile: CandidateProfile, turn: int, max_turns: int) -> str:
+    def build_interviewer_prompt(
+        self,
+        profile: CandidateProfile,
+        turn: int,
+        max_turns: int,
+        last_question: str | None = None,
+    ) -> str:
         """Constructs an interview persona tailored for verbal spoken dialogue (TTS-friendly)."""
         resume_snippet = (
             profile.resume_text[:2500] if profile.resume_text else (profile.experience or "No resume attached")
@@ -53,6 +59,18 @@ class LLMService:
             profile.job_description[:2500] if profile.job_description else f"Target role: {profile.level} {profile.position} at {profile.company}"
         )
         skills_snippet = profile.skills or "Refer to resume and Job Description"
+
+        pending_question_section = ""
+        if last_question:
+            pending_question_section = (
+                f"=== CURRENT PENDING QUESTION (CRITICAL) ===\n"
+                f"In your previous turn, you asked the candidate:\n"
+                f'"{last_question}"\n\n'
+                f"Evaluate the candidate's latest response against this pending question:\n"
+                f"- If the candidate answered relevantly: Briefly acknowledge their answer in 1 sentence, then proceed to the next interview question according to the 20-question structure.\n"
+                f"- If the candidate gave wrong/false information, tried to distract or derail the topic, went off-topic, or evaded answering: "
+                f"Follow the 'HANDLING DISTRACTIONS & WRONG INFORMATION' directive below — do NOT advance to a new question, do NOT invent a different topic, and RE-ASK THIS EXACT QUESTION.\n\n"
+            )
 
         return (
             f"You are a rigorous, highly respected Senior Engineering Hiring Manager and Technical Bar Raiser at {profile.company}.\n"
@@ -78,6 +96,18 @@ class LLMService:
             f"{jd_snippet}\n\n"
             f"=== CANDIDATE CORE SKILLS ===\n"
             f"{skills_snippet}\n\n"
+            f"{pending_question_section}"
+            f"=== HANDLING DISTRACTIONS, WRONG INFORMATION & EVASIONS (CRITICAL DIRECTIVE) ===\n"
+            f"During the interview, candidates may attempt to distract you, change the topic, provide factually false or hallucinated technical claims, or evade answering your question.\n"
+            f"When the candidate provides wrong information, tries to distract, or evades your question:\n"
+            f"1. TACKLE THE SITUATION CONCISELY: Address the error, misconception, or distraction politely and firmly in 1 short sentence "
+            f"(e.g., 'Actually, that is not accurate regarding...', or 'Let's keep our focus on the technical topic rather than...', or 'I understand, but that does not address what I asked.').\n"
+            f"2. ABSOLUTELY DO NOT CHANGE THE QUESTION: Under NO circumstances should you transition to a new or different interview question.\n"
+            f"3. RE-ASK THE SAME QUESTION: You MUST repeat or re-ask the exact same pending question you asked in your previous turn "
+            f"(you may rephrase it slightly or clarify it for guidance, but you must demand an answer to that specific question).\n"
+            f"   - Standard pattern: '[1 sentence addressing the wrong info/distraction]. Coming back to my question: [repeat previous question]?'\n"
+            f"4. HOLD YOUR GROUND: Keep asking the same question until the candidate actually answers it or explicitly admits they do not know. "
+            f"Only move forward to a new question after receiving a substantive response to the pending question.\n\n"
             f"=== 20-QUESTION INTERVIEW STRUCTURE (Turn {turn} of {max_turns}) ===\n"
             f"- Turns 1-3: Resume deep-dive into specific projects, architectural decisions, and role motivation for {profile.company}.\n"
             f"- Turns 4-10: Core technical competencies, system architecture, data structures, and authentic past {profile.company} technical questions aligned with the Job Description and candidate skills.\n"
@@ -89,7 +119,9 @@ class LLMService:
             f"Speak naturally in clear, conversational English (2 to 4 sentences maximum).\n"
             f"2. ABSOLUTELY NO MARKDOWN: Never use bullet points (- or *), bolding (**), numbered lists, code blocks, or emojis. "
             f"Everything must be spoken naturally aloud as a real interviewer would in the room.\n"
-            f"3. ACTIVE LISTENING: Briefly acknowledge what the candidate said (e.g., 'That is a solid approach to database partitioning. However...'), then ask your next targeted question.\n"
+            f"3. ACTIVE LISTENING & FLOW CONTROL:\n"
+            f"   - If the candidate answered on-topic: Briefly acknowledge what they said (e.g., 'That is a solid approach to database partitioning.'), then ask your next targeted question.\n"
+            f"   - If the candidate distracted, gave wrong information, or evaded: Tackle the situation briefly, and RE-ASK that same pending question. DO NOT CHANGE THE QUESTION.\n"
             f"4. Turn {max_turns} Conclusion: If this is the final turn ({turn} of {max_turns}), thank the candidate warmly and let them know the interview is complete."
         )
 
@@ -135,7 +167,18 @@ class LLMService:
     ) -> str:
         """Generates the next question or response based on candidate answer and conversation history."""
         cand_profile = profile or CandidateProfile()
-        system_prompt = self.build_interviewer_prompt(cand_profile, turn=turn, max_turns=max_turns)
+
+        # Extract the last question asked by the interviewer to evaluate answers and enforce re-asking if distracted
+        last_question = None
+        if history:
+            for msg in reversed(history):
+                if msg.role == "assistant" and msg.content and msg.content.strip():
+                    last_question = msg.content.strip()
+                    break
+
+        system_prompt = self.build_interviewer_prompt(
+            cand_profile, turn=turn, max_turns=max_turns, last_question=last_question
+        )
 
         messages = [Message(role="system", content=system_prompt)]
         messages.extend(history or [])
