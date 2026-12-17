@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=30.0, gt=0)
 
     # --- Interview Session Parameters --------------------------------------
-    max_interview_turns: int = Field(default=10, ge=1, le=50)
+    max_interview_turns: int = Field(default=12, ge=1, le=50)
 
     # --- Speech-to-Text (faster-whisper) ----------------------------------
     whisper_model_size: str = "base"

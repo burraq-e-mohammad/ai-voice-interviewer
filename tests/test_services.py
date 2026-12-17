@@ -64,7 +64,11 @@ def test_stt_wraps_decoding_errors() -> None:
 class FakeChatClient:
     """Mimics the OpenAI-compatible `client.chat.completions.create(...)` interface."""
 
-    def __init__(self, reply: str | None = "Tell me about your architecture.", error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        reply: str | None = "ACTION: ADVANCE\nTell me about your architecture.",
+        error: Exception | None = None,
+    ) -> None:
         self.last_request: dict[str, Any] = {}
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
         self._reply = reply
@@ -83,13 +87,14 @@ def make_llm(client: FakeChatClient) -> LLMService:
 
 
 def test_llm_sends_profile_history_and_candidate_answer() -> None:
-    client = FakeChatClient()
+    client = FakeChatClient(reply="ACTION: ADVANCE\nTell me about your architecture.")
     profile = CandidateProfile(name="Alex", position="Data Engineer", company="Stripe")
     history = [Message("assistant", "Welcome!"), Message("user", "Thanks")]
 
     reply = make_llm(client).generate_reply("I built ETL pipelines.", history=history, profile=profile)
 
-    assert reply == "Tell me about your architecture."
+    assert reply.text == "Tell me about your architecture."
+    assert reply.action == "advance"
     assert client.last_request["model"] == "test-model"
     messages = client.last_request["messages"]
     assert messages[0]["role"] == "system"
@@ -111,14 +116,68 @@ def test_llm_wraps_api_errors_without_leaking_details() -> None:
 
 
 def test_llm_strips_hidden_reasoning_and_markdown_symbols() -> None:
-    client = FakeChatClient(reply="<think>\nReasoning...\n</think>\n\n**Great point.** How did you *scale* it?")
+    client = FakeChatClient(
+        reply="ACTION: ADVANCE\n<think>\nReasoning...\n</think>\n\n**Great point.** How did you *scale* it?"
+    )
 
-    assert make_llm(client).generate_reply("Scale?") == "Great point. How did you scale it?"
+    assert make_llm(client).generate_reply("Scale?").text == "Great point. How did you scale it?"
 
 
 def test_llm_rejects_empty_reply() -> None:
     with pytest.raises(LLMServiceError):
-        make_llm(FakeChatClient(reply="   ")).generate_reply("Hi")
+        make_llm(FakeChatClient(reply="ACTION: ADVANCE\n   ")).generate_reply("Hi")
+
+
+def test_llm_accepts_explicit_pass_and_advances_question() -> None:
+    client = FakeChatClient(
+        reply="ACTION: ADVANCE\nNo problem. What did you learn from the project?"
+    )
+    history = [Message("assistant", "How did you handle the outage?")]
+
+    reply = make_llm(client).generate_reply(
+        "I don't know about that.",
+        history=history,
+        turn=1,
+        max_turns=12,
+    )
+
+    assert reply.action == "advance"
+    assert "CANDIDATE PASSED ON THE PENDING QUESTION" in client.last_request["messages"][0]["content"]
+
+
+def test_llm_does_not_treat_a_partial_answer_as_an_explicit_pass() -> None:
+    client = FakeChatClient(reply="ACTION: ADVANCE\nI would first inspect the service logs.")
+    history = [Message("assistant", "How did you handle the outage?")]
+
+    make_llm(client).generate_reply(
+        "I am not sure, but I would inspect the service logs.",
+        history=history,
+        turn=1,
+    )
+
+    prompt = client.last_request["messages"][0]["content"]
+    assert "CURRENT PENDING QUESTION" in prompt
+    assert "CANDIDATE PASSED ON THE PENDING QUESTION" not in prompt
+
+
+def test_llm_reasks_without_actioning_a_new_question() -> None:
+    client = FakeChatClient(
+        reply="ACTION: REASK\nComing back to my question: how did you handle the outage?"
+    )
+    history = [Message("assistant", "How did you handle the outage?")]
+
+    reply = make_llm(client).generate_reply(
+        "Could you repeat the question?", history=history, turn=1
+    )
+
+    assert reply.action == "reask"
+
+
+def test_llm_rejects_responses_without_control_metadata() -> None:
+    client = FakeChatClient(reply="Let's move on. What did you learn?")
+
+    with pytest.raises(LLMServiceError, match="valid response"):
+        make_llm(client).generate_reply("I built a service.")
 
 
 def test_llm_opening_falls_back_gracefully_on_error() -> None:
@@ -139,6 +198,37 @@ def test_llm_evaluate_extracts_numeric_score() -> None:
 
     assert score == "9.2/10"
     assert "Excellent clarity." in report
+
+
+def test_llm_evaluation_groups_reask_attempts_under_one_question() -> None:
+    client = FakeChatClient(reply="## Candidate Score: 7/10\nGood recovery.")
+    profile = CandidateProfile(name="Jordan", position="Backend Engineer", company="Linear")
+    history = [
+        Message("assistant", "How did you handle the outage?"),
+        Message("user", "I am not sure."),
+        Message(
+            "assistant",
+            "Coming back to the outage question.",
+            question_action="reask",
+        ),
+        Message("user", "I would check the service logs."),
+        Message(
+            "assistant",
+            "Thanks. How do you prevent a recurrence?",
+            question_action="advance",
+        ),
+        Message("user", "Add monitoring and an alert."),
+    ]
+
+    make_llm(client).evaluate_interview(profile, history)
+
+    evaluation_request = "\n".join(
+        message["content"] for message in client.last_request["messages"]
+    )
+    assert evaluation_request.count("### Question 1:") == 1
+    assert evaluation_request.count("### Question 2:") == 1
+    assert "I am not sure." in evaluation_request
+    assert "I would check the service logs." in evaluation_request
 
 
 def test_llm_prompt_includes_distraction_and_reask_directive() -> None:
@@ -171,21 +261,22 @@ def test_llm_prompt_uses_realistic_company_and_role_aware_stages() -> None:
         1: "OPENING AND RELEVANT EXPERIENCE",
         2: "RESUME PROJECT DEEP-DIVE",
         4: "CORE ROLE AND DOMAIN COMPETENCIES",
-        7: "APPLIED ROLE-SPECIFIC SCENARIO",
-        9: "BEHAVIORAL AND COLLABORATION",
-        10: "FINAL ROLE-CRITICAL COMPETENCY",
+        8: "APPLIED ROLE-SPECIFIC SCENARIO",
+        10: "BEHAVIORAL AND COLLABORATION",
+        11: "JUDGMENT AND ROLE-SPECIFIC OWNERSHIP",
+        12: "FINAL ROLE-CRITICAL COMPETENCY",
     }
 
     for question_number, stage in expected_stages.items():
         prompt = llm.build_interviewer_prompt(
             profile,
             turn=question_number if question_number == 1 else question_number - 1,
-            max_turns=10,
+            max_turns=12,
             last_question=None if question_number == 1 else f"Question {question_number - 1}?",
         )
 
         assert (
-            f"The next new question is #{question_number} of 10 and belongs "
+            f"The next new question is #{question_number} of 12 and belongs "
             f"to this stage: {stage}."
         ) in prompt
         assert "Build reliable payment services and distributed APIs." in prompt

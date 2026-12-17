@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 Role = Literal["system", "user", "assistant"]
+InterviewAction = Literal["reask", "advance", "complete"]
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,7 @@ class Message:
 
     role: Role
     content: str
+    question_action: InterviewAction | None = None
 
     def to_dict(self) -> dict[str, str]:
         """Convert to the standard dict format accepted by LLM chat APIs."""
@@ -29,8 +31,14 @@ class ChatResult:
     reply_text: str  # what the interviewer replied (LLM output)
     reply_audio: bytes  # the spoken response as WAV audio (TTS output)
     turn: int = 1
-    max_turns: int = 10
+    max_turns: int = 12
     is_complete: bool = False
+
+
+@dataclass(frozen=True)
+class InterviewTurnReply:
+    text: str
+    action: InterviewAction
 
 
 class CandidateProfile(BaseModel):

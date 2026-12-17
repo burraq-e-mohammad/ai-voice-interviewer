@@ -4,7 +4,7 @@ import logging
 import time
 from typing import Protocol
 
-from app.models.schemas import CandidateProfile, ChatResult, Message
+from app.models.schemas import CandidateProfile, ChatResult, InterviewTurnReply, Message
 from app.services.memory import ConversationMemory
 
 logger = logging.getLogger(__name__)
@@ -23,8 +23,8 @@ class InterviewReplyGenerator(Protocol):
         history: list[Message] | None = None,
         profile: CandidateProfile | None = None,
         turn: int = 1,
-        max_turns: int = 10,
-    ) -> str: ...
+        max_turns: int = 12,
+    ) -> InterviewTurnReply: ...
 
     def evaluate_interview(self, profile: CandidateProfile, history: list[Message]) -> tuple[str, str]: ...
 
@@ -42,7 +42,7 @@ class VoiceChatPipeline:
         llm: InterviewReplyGenerator,
         tts: TextToSpeechEngine,
         memory: ConversationMemory,
-        max_turns: int = 10,
+        max_turns: int = 12,
     ) -> None:
         self._stt = stt
         self._llm = llm
@@ -78,7 +78,7 @@ class VoiceChatPipeline:
         history = self._memory.get_history(session_id)
 
         # Step 3: Generate next question from AI interviewer
-        reply_text = self._llm.generate_reply(
+        interviewer_reply = self._llm.generate_reply(
             user_text=transcript,
             history=history,
             profile=profile,
@@ -88,15 +88,20 @@ class VoiceChatPipeline:
         logger.info("Interviewer generated reply (%.2fs)", time.perf_counter() - started)
 
         # Step 4: Synthesize spoken response audio
-        reply_audio = self._tts.synthesize(reply_text)
+        reply_audio = self._tts.synthesize(interviewer_reply.text)
         logger.info("TTS synthesized audio (%.2fs total)", time.perf_counter() - started)
 
         # Step 5: Advance interview turn in memory
-        new_turn, is_complete = self._memory.record_exchange(session_id, transcript, reply_text)
+        new_turn, is_complete = self._memory.record_exchange(
+            session_id,
+            transcript,
+            interviewer_reply.text,
+            question_action=interviewer_reply.action,
+        )
 
         return ChatResult(
             transcript=transcript,
-            reply_text=reply_text,
+            reply_text=interviewer_reply.text,
             reply_audio=reply_audio,
             turn=new_turn,
             max_turns=self._max_turns,

@@ -8,12 +8,55 @@ from typing import Any
 from openai import OpenAI
 
 from app.core.errors import LLMServiceError
-from app.models.schemas import CandidateProfile, Message
+from app.models.schemas import CandidateProfile, InterviewAction, InterviewTurnReply, Message
 
 logger = logging.getLogger(__name__)
 
 # Strip out chain-of-thought blocks if emitted
 THINK_BLOCK = re.compile(r"<think>.*?</think>", re.DOTALL)
+ACTION_HEADER = re.compile(
+    r"^\s*ACTION:\s*(REASK|ADVANCE|COMPLETE)\s*\r?\n(.*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+EXPLICIT_PASS = re.compile(
+    r"(?:no[, ]+)?(?:"
+    r"(?:i\s+)?(?:don't|do not)\s+know"
+    r"(?:\s+(?:about\s+that(?:\s+question)?|the\s+answer|how\s+to\s+answer))?"
+    r"|i\s+have\s+no\s+idea"
+    r"|i(?:'m| am)\s+not\s+sure"
+    r"|i\s+(?:can't|cannot)\s+(?:answer(?:\s+that)?|do\s+that)"
+    r"|(?:i'll|i will)\s+pass"
+    r"|pass(?:\s+on\s+this(?:\s+question)?)?"
+    r"|skip(?:\s+this(?:\s+question)?)?"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_explicit_pass(text: str) -> bool:
+    normalized = re.sub(r"\s+", " ", text.lower().replace("’", "'")).strip()
+    normalized = normalized.strip(" \t\r\n.,!?;:")
+    return bool(EXPLICIT_PASS.fullmatch(normalized))
+
+
+def _parse_interviewer_reply(raw_reply: str) -> InterviewTurnReply | None:
+    cleaned = THINK_BLOCK.sub("", raw_reply).strip()
+    match = ACTION_HEADER.match(cleaned)
+    if not match:
+        return None
+
+    spoken_text = re.sub(r"[\*#_`]", "", match.group(2)).strip()
+    if not spoken_text:
+        return None
+
+    action_name = match.group(1).upper()
+    if action_name == "REASK":
+        action: InterviewAction = "reask"
+    elif action_name == "ADVANCE":
+        action = "advance"
+    else:
+        action = "complete"
+    return InterviewTurnReply(text=spoken_text, action=action)
 
 
 class LLMService:
@@ -51,6 +94,7 @@ class LLMService:
         turn: int,
         max_turns: int,
         last_question: str | None = None,
+        candidate_passed: bool = False,
     ) -> str:
         """Constructs an interview persona tailored for verbal spoken dialogue (TTS-friendly)."""
         resume_snippet = (
@@ -63,22 +107,60 @@ class LLMService:
 
         pending_question_section = ""
         if last_question:
-            pending_question_section = (
-                f"=== CURRENT PENDING QUESTION (CRITICAL) ===\n"
-                f"In your previous turn, you asked the candidate:\n"
-                f'"{last_question}"\n\n'
-                f"Evaluate the candidate's latest response against this pending question:\n"
-                f"- If the candidate answered relevantly: Briefly acknowledge their answer in 1 sentence, "
-                f"then proceed to the next interview question according to the interview plan.\n"
-                f"- If the candidate gave wrong/false information, tried to distract or derail the topic, went off-topic, or evaded answering: "
-                f"Follow the 'HANDLING DISTRACTIONS & WRONG INFORMATION' directive below — do NOT advance to a new question, do NOT invent a different topic, and RE-ASK THIS EXACT QUESTION.\n\n"
-            )
+            if candidate_passed:
+                pending_question_section = (
+                    "=== CANDIDATE PASSED ON THE PENDING QUESTION ===\n"
+                    f"The pending question was: \"{last_question}\"\n"
+                    "The candidate explicitly said they do not know or chose to pass. Accept "
+                    "that without pressure, do not repeat this question, and move to the next "
+                    "planned question (or conclude if this was the final question).\n\n"
+                )
+            else:
+                pending_question_section = (
+                    f"=== CURRENT PENDING QUESTION (CRITICAL) ===\n"
+                    f"In your previous turn, you asked the candidate:\n"
+                    f'"{last_question}"\n\n'
+                    f"Evaluate the candidate's latest response against this pending question:\n"
+                    f"- If the candidate answered relevantly: Briefly acknowledge their answer in 1 sentence, "
+                    f"then proceed to the next interview question according to the interview plan.\n"
+                    f"- If the candidate gave wrong/false information, tried to distract or derail the topic, went off-topic, or evaded answering: "
+                    f"Follow the 'HANDLING DISTRACTIONS & WRONG INFORMATION' directive below — do NOT advance to a new question, do NOT invent a different topic, and RE-ASK THIS EXACT QUESTION.\n\n"
+                )
 
-        planned_question_number = turn
+        planned_question_number = min(max(turn, 1), max_turns)
         if last_question and turn < max_turns:
-            planned_question_number = turn + 1
+            planned_question_number = min(turn + 1, max_turns)
 
-        if max_turns == 10:
+        if max_turns == 12:
+            stages = {
+                1: "OPENING AND RELEVANT EXPERIENCE",
+                2: "RESUME PROJECT DEEP-DIVE",
+                3: "RESUME PROJECT DEEP-DIVE",
+                4: "CORE ROLE AND DOMAIN COMPETENCIES",
+                5: "CORE ROLE AND DOMAIN COMPETENCIES",
+                6: "CORE ROLE AND DOMAIN COMPETENCIES",
+                7: "CORE ROLE AND DOMAIN COMPETENCIES",
+                8: "APPLIED ROLE-SPECIFIC SCENARIO",
+                9: "APPLIED ROLE-SPECIFIC SCENARIO",
+                10: "BEHAVIORAL AND COLLABORATION",
+                11: "JUDGMENT AND ROLE-SPECIFIC OWNERSHIP",
+                12: "FINAL ROLE-CRITICAL COMPETENCY",
+            }
+            interview_stage = stages[planned_question_number]
+            structure_section = (
+                "=== REALISTIC 12-QUESTION INTERVIEW FLOW ===\n"
+                "1: Open briefly and invite the candidate to introduce themselves through "
+                "their most relevant experience.\n"
+                "2-3: Deep-dive into relevant resume projects, ownership, decisions, and outcomes.\n"
+                "4-7: Assess core technical or domain competencies from the role and job description.\n"
+                "8-9: Explore applied scenarios, design, or problem solving suited to this role.\n"
+                "10-11: Assess collaboration, judgment, or ownership at the candidate's level.\n"
+                "12: Probe one important role requirement not yet covered. After the candidate "
+                "answers, conclude the interview.\n"
+                "Treat this as a flexible guide, not a script: follow useful evidence in the "
+                "candidate's answers, vary depth, and avoid repeating covered ground.\n\n"
+            )
+        elif max_turns == 10:
             stages = {
                 1: "OPENING AND RELEVANT EXPERIENCE",
                 2: "RESUME PROJECT DEEP-DIVE",
@@ -171,8 +253,8 @@ class LLMService:
             f"3. RE-ASK THE SAME QUESTION: You MUST repeat or re-ask the exact same pending question you asked in your previous turn "
             f"(you may rephrase it slightly or clarify it for guidance, but you must demand an answer to that specific question).\n"
             f"   - Standard pattern: '[1 sentence addressing the wrong info/distraction]. Coming back to my question: [repeat previous question]?'\n"
-            f"4. HOLD YOUR GROUND: Keep asking the same question until the candidate actually answers it or explicitly admits they do not know. "
-            f"Only move forward to a new question after receiving a substantive response to the pending question.\n\n"
+            f"4. HOLD YOUR GROUND: Keep the same question pending until the candidate gives a substantive answer or explicitly passes. "
+            f"An explicit pass is a completed response: accept it and move on without re-asking.\n\n"
             f"{structure_section}"
             f"=== STRICT RULES FOR SPOKEN VOICE OUTPUT (CRITICAL) ===\n"
             f"1. SPOKEN AUDIO ONLY: Your output is converted directly to speech using a neural voice synthesizer. "
@@ -231,10 +313,11 @@ class LLMService:
         history: list[Message] | None = None,
         profile: CandidateProfile | None = None,
         turn: int = 1,
-        max_turns: int = 10,
-    ) -> str:
+        max_turns: int = 12,
+    ) -> InterviewTurnReply:
         """Generates the next question or response based on candidate answer and conversation history."""
         cand_profile = profile or CandidateProfile()
+        candidate_passed = _is_explicit_pass(user_text)
 
         # Extract the last question asked by the interviewer to evaluate answers and enforce re-asking if distracted
         last_question = None
@@ -245,14 +328,30 @@ class LLMService:
                     break
 
         system_prompt = self.build_interviewer_prompt(
-            cand_profile, turn=turn, max_turns=max_turns, last_question=last_question
+            cand_profile,
+            turn=turn,
+            max_turns=max_turns,
+            last_question=last_question,
+            candidate_passed=candidate_passed,
+        )
+        system_prompt += (
+            "\n=== REQUIRED INTERVIEW CONTROL FORMAT ===\n"
+            "The first line of your response must be exactly one of: ACTION: REASK, "
+            "ACTION: ADVANCE, or ACTION: COMPLETE. Put the spoken reply on the following "
+            "line. Never speak the action line aloud.\n"
+            "Use REASK only when the candidate has not answered and has not explicitly passed; "
+            "repeat the pending question and do not move the question count.\n"
+            "Use ADVANCE after a substantive answer or an explicit pass when more questions "
+            "remain; acknowledge briefly and ask exactly one new question.\n"
+            "Use COMPLETE only after the final question has been answered or explicitly passed; "
+            "thank the candidate and do not ask another question.\n"
+            "An explicit pass must never receive REASK.\n"
         )
 
         messages = [Message(role="system", content=system_prompt)]
         messages.extend(history or [])
         messages.append(Message(role="user", content=user_text))
 
-        reply = ""
         for attempt in range(3):
             try:
                 completion = self._client.chat.completions.create(
@@ -262,9 +361,6 @@ class LLMService:
                     temperature=0.7,
                 )
                 raw_reply = completion.choices[0].message.content or ""
-                reply = THINK_BLOCK.sub("", raw_reply).strip()
-                reply = re.sub(r"[\*#_`]", "", reply)
-                break
             except Exception as exc:
                 err_msg = str(exc)
                 is_transient = any(
@@ -285,25 +381,70 @@ class LLMService:
                     "The AI Interviewer service is currently unavailable. Please try again."
                 ) from exc
 
-        if not reply:
-            raise LLMServiceError("The AI Interviewer returned an empty answer. Please try again.")
-        return reply
+            interviewer_reply = _parse_interviewer_reply(raw_reply)
+            invalid_reason = ""
+            if interviewer_reply is None:
+                invalid_reason = (
+                    "Your response omitted the required action line or spoken reply. "
+                    "Rewrite it with a valid ACTION line first."
+                )
+            elif candidate_passed and interviewer_reply.action == "reask":
+                invalid_reason = (
+                    "The candidate explicitly passed. Do not repeat the pending question; "
+                    "advance, or complete if this was the final question."
+                )
+            elif turn < max_turns and interviewer_reply.action == "complete":
+                invalid_reason = (
+                    "The interview has questions remaining. Do not complete it; re-ask only "
+                    "if needed, otherwise advance to one new question."
+                )
+            elif turn >= max_turns and interviewer_reply.action == "advance":
+                invalid_reason = (
+                    "This was the final question. Do not ask another; complete the interview "
+                    "after the answer or pass."
+                )
+
+            if not invalid_reason:
+                return interviewer_reply
+            if attempt == 2:
+                raise LLMServiceError(
+                    "The AI Interviewer could not produce a valid response. Please try again."
+                )
+
+            logger.warning("LLM response violated interview control format; requesting correction.")
+            messages.append(Message(role="assistant", content=raw_reply))
+            messages.append(Message(role="user", content=invalid_reason))
+
+        raise LLMServiceError("The AI Interviewer could not produce a valid response. Please try again.")
 
     def evaluate_interview(self, profile: CandidateProfile, history: list[Message]) -> tuple[str, str]:
         """Evaluates candidate dialogue and generates an in-depth, calibrated performance report with full Q&A audit."""
         # Organize the dialogue into distinct Q&A rounds for the evaluator
         qa_pairs: list[dict[str, str]] = []
         current_question = ""
+        current_pair_index: int | None = None
 
         for m in history:
             if m.role == "assistant":
+                if m.question_action == "reask":
+                    continue
+                if m.question_action == "complete":
+                    current_question = ""
+                    current_pair_index = None
+                    continue
                 current_question = m.content.strip()
+                current_pair_index = None
             elif m.role == "user" and current_question:
-                qa_pairs.append({
-                    "question": current_question,
-                    "answer": m.content.strip(),
-                })
-                current_question = ""
+                if current_pair_index is None:
+                    qa_pairs.append({
+                        "question": current_question,
+                        "answer": m.content.strip(),
+                    })
+                    current_pair_index = len(qa_pairs) - 1
+                else:
+                    qa_pairs[current_pair_index]["answer"] += (
+                        f"\n[Additional attempt] {m.content.strip()}"
+                    )
 
         # Format as numbered audit items
         formatted_qa_list: list[str] = []

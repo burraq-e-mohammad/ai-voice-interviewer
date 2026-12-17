@@ -4,7 +4,7 @@
   - Resume file upload & parsing (PDF, DOCX, TXT) delivered to LLM
   - 30-minute total interview timer + 120-second per-question countdown timer
   - Hands-free VAD (Voice Activity Detection)
-  - 10-question structured interview progression & comprehensive scorecard
+  - 12-question structured interview progression & comprehensive scorecard
 */
 
 "use strict";
@@ -23,7 +23,7 @@ const EVAL_URL = `${BASE_URL}/session/evaluate`;
 
 // ---------- Interview Timing & VAD Settings ----------
 const TOTAL_INTERVIEW_SECONDS = 30 * 60; // 30 minutes (1800s)
-const QUESTION_TIME_SECONDS = 120;       // 120s per question (10 questions in 30 min)
+const QUESTION_TIME_SECONDS = 120;       // 120 seconds per question
 const SILENCE_MS = 1400;                 // Silence pause signifying candidate completed response
 const MIN_SPEECH_MS = 380;               // Ignore short audio artifacts/coughs
 const MAX_UTTERANCE_MS = 60000;          // Safety cap: 60s max continuous utterance
@@ -313,6 +313,7 @@ let uploadedResumeText = "";
 // Timers
 let totalSecondsLeft = TOTAL_INTERVIEW_SECONDS;
 let questionSecondsLeft = QUESTION_TIME_SECONDS;
+let activeQuestionNumber = 1;
 let timerInterval = null;
 
 // Audio & VAD
@@ -522,10 +523,11 @@ async function startInterview() {
     liveRoleText.textContent = `${position} (${levelVal})`;
     liveCompanyText.textContent = company;
     botSenderLabel.textContent = `${company} Interviewer`;
-    turnBadge.textContent = `Question ${data.turn} of ${data.max_turns || 10}`;
+    turnBadge.textContent = `Question ${data.turn} of ${data.max_turns || 12}`;
 
     // 5. Initialize Timers (30 min total + 120s question countdown)
     totalSecondsLeft = TOTAL_INTERVIEW_SECONDS;
+    activeQuestionNumber = Number(data.turn) || 1;
     questionSecondsLeft = QUESTION_TIME_SECONDS;
     updateTimerDisplays();
     startTimerClock();
@@ -599,9 +601,6 @@ function startTimerClock() {
         updateTimerDisplays();
         handleQuestionTimeExpired();
       }
-    } else if (state === State.SPEAKING || state === State.THINKING) {
-      // While interviewer is speaking or thinking, reset ready for next question
-      questionSecondsLeft = QUESTION_TIME_SECONDS;
     }
 
     updateTimerDisplays();
@@ -682,15 +681,18 @@ async function sendAudio(blob) {
     const rawTranscript = response.headers.get("X-Transcript") || "";
     const rawReplyText = response.headers.get("X-Reply-Text") || "";
     const turn = response.headers.get("X-Turn") || "1";
-    const maxTurns = response.headers.get("X-Max-Turns") || "10";
+    const maxTurns = response.headers.get("X-Max-Turns") || "12";
     const isComplete = response.headers.get("X-Is-Complete") === "true";
+    const nextQuestionNumber = Number(turn);
 
     userCaption.textContent = decodeURIComponent(rawTranscript);
     showBotText(decodeURIComponent(rawReplyText));
     turnBadge.textContent = `Question ${turn} of ${maxTurns}`;
 
-    // Reset question countdown for the next question
-    questionSecondsLeft = QUESTION_TIME_SECONDS;
+    if (Number.isFinite(nextQuestionNumber) && nextQuestionNumber > activeQuestionNumber) {
+      activeQuestionNumber = nextQuestionNumber;
+      questionSecondsLeft = QUESTION_TIME_SECONDS;
+    }
     updateTimerDisplays();
 
     if (isComplete) {
@@ -859,8 +861,6 @@ function playReply(audioBuffer) {
       finishAndEvaluate("All interview questions completed.");
     } else if (state === State.SPEAKING) {
       setState(State.LISTENING);
-      // Reset question timer to 120s and begin counting down for candidate
-      questionSecondsLeft = QUESTION_TIME_SECONDS;
       updateTimerDisplays();
     }
   });
@@ -887,7 +887,6 @@ function interruptReply() {
       finishAndEvaluate("Interview completed.");
     } else {
       setState(State.LISTENING);
-      questionSecondsLeft = QUESTION_TIME_SECONDS;
       updateTimerDisplays();
     }
   }

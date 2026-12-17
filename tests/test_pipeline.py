@@ -3,7 +3,7 @@
 import pytest
 
 from app.core.errors import LLMServiceError
-from app.models.schemas import CandidateProfile, Message
+from app.models.schemas import CandidateProfile, InterviewTurnReply, Message
 from app.services.memory import ConversationMemory
 from app.services.pipeline import VoiceChatPipeline
 from tests.conftest import FAKE_AUDIO, FAKE_REPLY_AUDIO, FakeLLM, FakeSTT, FakeTTS
@@ -41,6 +41,24 @@ def test_run_processes_turn_and_updates_memory(
     assert result.is_complete is False
 
 
+def test_reask_does_not_increment_question_count(
+    pipeline: VoiceChatPipeline, fake_llm: FakeLLM
+) -> None:
+    pipeline.start_interview("sess-1", CandidateProfile(name="Sam"))
+    fake_llm.action = "reask"
+
+    repeated = pipeline.run(FAKE_AUDIO, session_id="sess-1")
+
+    assert repeated.turn == 1
+    assert repeated.is_complete is False
+
+    fake_llm.action = "advance"
+    advanced = pipeline.run(FAKE_AUDIO, session_id="sess-1")
+
+    assert advanced.turn == 2
+    assert advanced.is_complete is False
+
+
 def test_evaluate_returns_score_report_and_profile(
     pipeline: VoiceChatPipeline, fake_llm: FakeLLM
 ) -> None:
@@ -64,7 +82,7 @@ class BrokenLLM(FakeLLM):
         profile: CandidateProfile | None = None,
         turn: int = 1,
         max_turns: int = 20,
-    ) -> str:
+    ) -> InterviewTurnReply:
         raise LLMServiceError("down")
 
 

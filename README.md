@@ -13,7 +13,7 @@ An interactive, hands-free voice interview simulator powered by **Faster-Whisper
 
 - **Hands-Free Voice Client:** Web Audio waveform visualizer, automatic silence detection (VAD), barge-in reply interruption, and dual countdown timers (`30:00` total interview / `02:00` per question).
 - **Resume Parsing & Candidate Profiling:** Upload a **PDF, DOCX, or TXT** resume alongside candidate name, seniority level (`Junior` to `Lead / Staff`), target company, skills, and job description.
-- **Structured Multi-Turn Interview:** Conducts up to `10` adaptive rounds (configurable via `MAX_INTERVIEW_TURNS`), progressing from relevant experience to role-specific skills, applied scenarios, and behavioral judgment.
+- **Structured Multi-Turn Interview:** Conducts up to `12` adaptive rounds (configurable via `MAX_INTERVIEW_TURNS`), progressing from relevant experience to role-specific skills, applied scenarios, and behavioral judgment. Re-asks keep the same question number; an explicit pass advances without consuming an extra question.
 - **Automated Performance Scorecard:** Generates an end-of-session Markdown assessment with an overall `X.X/10` score, executive summary, strengths, technical gaps, and coaching tips.
 - **Personal Accounts:** Sign up and sign in with email/password or Google OAuth, backed by persistent SQLite accounts and secure, expiring browser sessions.
 - **Branded Product UI:** Responsive light and dark themes, candidate setup, live interview, and scorecard screens.

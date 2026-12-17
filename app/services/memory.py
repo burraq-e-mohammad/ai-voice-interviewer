@@ -4,7 +4,7 @@ import threading
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 
-from app.models.schemas import CandidateProfile, Message
+from app.models.schemas import CandidateProfile, InterviewAction, Message
 
 
 @dataclass
@@ -61,8 +61,14 @@ class ConversationMemory:
             session = self._sessions.get(session_id)
             return session.turn_count if session else 1
 
-    def record_exchange(self, session_id: str, user_text: str, assistant_text: str) -> tuple[int, bool]:
-        """Record an interview turn (candidate answer + interviewer question) and advance turn."""
+    def record_exchange(
+        self,
+        session_id: str,
+        user_text: str,
+        assistant_text: str,
+        question_action: InterviewAction = "advance",
+    ) -> tuple[int, bool]:
+        """Record an exchange and advance only when a new question is asked."""
         with self._lock:
             session = self._sessions.get(session_id)
             if session is None:
@@ -70,9 +76,19 @@ class ConversationMemory:
                 self._sessions[session_id] = session
 
             session.history.append(Message(role="user", content=user_text))
-            session.history.append(Message(role="assistant", content=assistant_text))
-            session.turn_count += 1
-            if session.turn_count > self._max_turns:
+            session.history.append(
+                Message(
+                    role="assistant",
+                    content=assistant_text,
+                    question_action=question_action,
+                )
+            )
+            if question_action == "advance":
+                if session.turn_count < self._max_turns:
+                    session.turn_count += 1
+                else:
+                    session.is_complete = True
+            elif question_action == "complete":
                 session.is_complete = True
 
             self._sessions.move_to_end(session_id)

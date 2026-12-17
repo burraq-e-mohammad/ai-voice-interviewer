@@ -32,14 +32,36 @@ def test_record_exchange_advances_turn_and_marks_complete() -> None:
     turn1, done1 = memory.record_exchange("s1", "Answer 1", "Question 2")
     assert (turn1, done1) == (2, False)
 
-    turn2, done2 = memory.record_exchange("s1", "Answer 2", "Closing")
-    assert (turn2, done2) == (3, True)
+    turn2, done2 = memory.record_exchange(
+        "s1", "Answer 2", "Closing", question_action="complete"
+    )
+    assert (turn2, done2) == (2, True)
     assert [m.content for m in memory.get_history("s1")] == [
         "Answer 1",
         "Question 2",
         "Answer 2",
         "Closing",
     ]
+
+
+def test_repeated_question_does_not_advance_and_completion_stays_capped() -> None:
+    memory = ConversationMemory(max_turns=2, max_sessions=10)
+    memory.start_session("s1", CandidateProfile())
+
+    repeated_turn, repeated_done = memory.record_exchange(
+        "s1", "I am not sure.", "Let me repeat that.", question_action="reask"
+    )
+    assert (repeated_turn, repeated_done) == (1, False)
+
+    next_turn, next_done = memory.record_exchange(
+        "s1", "I understand.", "Next question.", question_action="advance"
+    )
+    assert (next_turn, next_done) == (2, False)
+
+    final_turn, final_done = memory.record_exchange(
+        "s1", "I do not know.", "Thank you.", question_action="complete"
+    )
+    assert (final_turn, final_done) == (2, True)
 
 
 def test_sessions_are_isolated() -> None:

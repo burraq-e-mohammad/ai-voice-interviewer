@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from app.api.dependencies import get_auth_service, get_pipeline, get_rate_limiter
 from app.core.rate_limit import RateLimiter
 from app.main import app
-from app.models.schemas import CandidateProfile, Message
+from app.models.schemas import CandidateProfile, InterviewAction, InterviewTurnReply, Message
 from app.services.auth import AuthService
 from app.services.memory import ConversationMemory
 from app.services.pipeline import VoiceChatPipeline
@@ -45,6 +45,7 @@ class FakeLLM:
     ) -> None:
         self.opening = opening
         self.reply = reply
+        self.action: InterviewAction = "advance"
         self.score = score
         self.report = report
         self.opening_calls: list[tuple[CandidateProfile, int]] = []
@@ -62,9 +63,9 @@ class FakeLLM:
         profile: CandidateProfile | None = None,
         turn: int = 1,
         max_turns: int = 20,
-    ) -> str:
+    ) -> InterviewTurnReply:
         self.calls.append((user_text, list(history or []), profile, turn, max_turns))
-        return self.reply
+        return InterviewTurnReply(text=self.reply, action=self.action)
 
     def evaluate_interview(
         self, profile: CandidateProfile, history: list[Message]
