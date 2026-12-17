@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.auth_routes import auth_router
 from app.api.routes import router
 from app.config import get_settings
 from app.core.errors import RateLimitExceededError, VoiceBotError
@@ -30,8 +31,11 @@ def create_app() -> FastAPI:
     settings = get_settings()
 
     app = FastAPI(
-        title="AI Voice Interviewer API",
-        description="Spoken mock interview system with real-time STT, Gemini conversational reasoning, and Piper neural speech.",
+        title="BurraqBolt Interview Studio API",
+        description=(
+            "Spoken mock interview system with real-time STT, Gemini conversational "
+            "reasoning, and Piper neural speech."
+        ),
         version="2.0.0",
         docs_url="/docs" if settings.enable_docs else None,
         redoc_url=None,
@@ -41,6 +45,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
+        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
         expose_headers=[
@@ -53,6 +58,7 @@ def create_app() -> FastAPI:
         ],
     )
 
+    app.include_router(auth_router)
     app.include_router(router)
 
     @app.exception_handler(VoiceBotError)

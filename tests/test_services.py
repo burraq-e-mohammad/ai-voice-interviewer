@@ -158,6 +158,43 @@ def test_llm_prompt_includes_distraction_and_reask_directive() -> None:
     assert "How do you handle idempotency in payment webhooks?" in prompt
 
 
+def test_llm_prompt_uses_realistic_company_and_role_aware_stages() -> None:
+    profile = CandidateProfile(
+        name="Jordan",
+        position="Backend Engineer",
+        company="Acme Payments",
+        job_description="Build reliable payment services and distributed APIs.",
+        skills="Python, distributed systems, payment processing",
+    )
+    llm = make_llm(FakeChatClient())
+    expected_stages = {
+        1: "OPENING AND RELEVANT EXPERIENCE",
+        2: "RESUME PROJECT DEEP-DIVE",
+        4: "CORE ROLE AND DOMAIN COMPETENCIES",
+        7: "APPLIED ROLE-SPECIFIC SCENARIO",
+        9: "BEHAVIORAL AND COLLABORATION",
+        10: "FINAL ROLE-CRITICAL COMPETENCY",
+    }
+
+    for question_number, stage in expected_stages.items():
+        prompt = llm.build_interviewer_prompt(
+            profile,
+            turn=question_number if question_number == 1 else question_number - 1,
+            max_turns=10,
+            last_question=None if question_number == 1 else f"Question {question_number - 1}?",
+        )
+
+        assert (
+            f"The next new question is #{question_number} of 10 and belongs "
+            f"to this stage: {stage}."
+        ) in prompt
+        assert "Build reliable payment services and distributed APIs." in prompt
+
+    assert "do not infer facts from the name alone" in prompt.lower()
+    assert "private or authentic interview archive" in prompt.lower()
+    assert "exactly five resume-project questions" not in prompt.lower()
+
+
 def test_llm_generate_reply_injects_last_assistant_question_into_prompt() -> None:
     client = FakeChatClient()
     profile = CandidateProfile(name="Jordan", position="Backend Engineer", company="Stripe")

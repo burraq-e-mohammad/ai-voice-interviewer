@@ -1,25 +1,100 @@
 <!doctype html>
 <!--
-  AI Voice Interviewer: Gemini-Live Style Voice Simulator.
+  Voice interview practice and personalized candidate feedback.
   Powered by Faster-Whisper (STT), Google Gemini (LLM), and Piper TTS.
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AI Voice Interviewer — Gemini Live Simulator</title>
+  <title>Interview Practice | AI Voice Interviewer</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body data-state="idle">
-  <!-- Glowing ambient light driven by Web Audio RMS level -->
+  <header class="product-header">
+    <a class="brand-lockup" href="#/sign-in" aria-label="BurraqBolt Solutions Interview Studio">
+      <span class="brand-mark" aria-hidden="true">BB</span>
+      <span class="brand-copy">
+        <span class="brand-company">BurraqBolt Solutions</span>
+        <strong>Interview Studio</strong>
+      </span>
+    </a>
+    <div class="header-actions">
+      <span id="accountIdentity" class="account-identity" hidden></span>
+      <button id="signOutBtn" class="sign-out-btn" type="button" hidden>Sign out</button>
+      <button id="themeToggle" class="theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch to dark theme">
+        <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>
+        <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.5A8.5 8.5 0 0 1 8.5 3.8 8.6 8.6 0 1 0 20.2 15.5Z"></path></svg>
+        <span class="theme-toggle-label">Theme</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="authScreen" class="auth-screen">
+    <section class="auth-intro" aria-labelledby="authHeadline">
+      <p class="auth-eyebrow">BURRAQBOLT SOLUTIONS · INTERVIEW STUDIO</p>
+      <h1 id="authHeadline">Show up ready<br />for what’s next.</h1>
+      <p class="auth-description">Build confidence with realistic voice interviews shaped around your experience, the role, and the company you’re targeting.</p>
+      <ul class="auth-benefits">
+        <li><span aria-hidden="true">01</span> Practice out loud at your own pace</li>
+        <li><span aria-hidden="true">02</span> Get questions tailored to your role</li>
+        <li><span aria-hidden="true">03</span> Leave with clear, practical feedback</li>
+      </ul>
+      <p class="auth-footnote">Private practice. Your interviews stay associated with your account.</p>
+    </section>
+
+    <section class="auth-card" aria-label="Account access">
+      <div class="auth-tabs" role="tablist" aria-label="Account access">
+        <button id="showSignIn" class="auth-tab" type="button" role="tab" aria-selected="true">Sign in</button>
+        <button id="showSignUp" class="auth-tab" type="button" role="tab" aria-selected="false">Create account</button>
+      </div>
+
+      <button id="googleSignInBtn" class="google-signin-btn" type="button">
+        <span class="google-mark" aria-hidden="true">G</span>
+        <span>Continue with Google</span>
+      </button>
+      <div class="auth-divider"><span>or continue with email</span></div>
+
+      <div id="authStatus" class="auth-status" role="status" aria-live="polite"></div>
+
+      <form id="signInForm" class="auth-form">
+        <h2>Welcome back</h2>
+        <p>Sign in to continue your interview practice.</p>
+        <label for="signInEmail">Email address</label>
+        <input id="signInEmail" name="email" type="email" autocomplete="email" placeholder="you@example.com" required />
+        <label for="signInPassword">Password</label>
+        <input id="signInPassword" name="password" type="password" autocomplete="current-password" required />
+        <button class="auth-submit" type="submit">Sign in</button>
+        <span class="auth-form-footnote">New to Interview Studio? <button type="button" class="text-button" data-auth-view="sign-up">Create an account</button></span>
+      </form>
+
+      <form id="signUpForm" class="auth-form" hidden>
+        <h2>Create your account</h2>
+        <p>Set up your space and start practicing.</p>
+        <label for="signUpName">Your name</label>
+        <input id="signUpName" name="name" type="text" autocomplete="name" maxlength="150" placeholder="Alex Morgan" required />
+        <label for="signUpEmail">Email address</label>
+        <input id="signUpEmail" name="email" type="email" autocomplete="email" placeholder="you@example.com" required />
+        <label for="signUpPassword">Password</label>
+        <input id="signUpPassword" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" aria-describedby="passwordHint" required />
+        <span id="passwordHint" class="password-hint">Use at least 10 characters.</span>
+        <label for="confirmPassword">Confirm password</label>
+        <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required />
+        <button class="auth-submit" type="submit">Create account</button>
+        <span class="auth-form-footnote">Already have an account? <button type="button" class="text-button" data-auth-view="sign-in">Sign in</button></span>
+      </form>
+    </section>
+  </main>
+
+  <!-- Ambient audio-level indicator -->
   <div class="glow" aria-hidden="true"></div>
 
   <!-- ======================================================== -->
-  <!-- SCREEN 1: Candidate Setup & Profiling (Modernized UI)    -->
+  <!-- SCREEN 1: Candidate Setup & Profiling                    -->
   <!-- ======================================================== -->
-  <main id="startScreen" class="screen setup-screen">
+  <main id="startScreen" class="screen setup-screen" hidden>
     <!-- Animated Background Orbs -->
     <div class="bg-orbs" aria-hidden="true">
       <div class="orb orb-1"></div>
@@ -32,41 +107,13 @@
 
     <div class="setup-container">
       <header class="setup-header">
-        <!-- Top Pill Badge -->
         <div class="badge-pill">
           <span class="badge-dot"></span>
-          <span>AI-Powered Interview Simulator</span>
+          <span>Interview practice</span>
         </div>
 
-        <!-- Modern AI Voice Emblem -->
-        <div class="brand-logo" aria-hidden="true">
-          <div class="logo-ring">
-            <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <linearGradient id="logoGrad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#a78bfa" />
-                  <stop offset="0.5" stop-color="#6366f1" />
-                  <stop offset="1" stop-color="#3b82f6" />
-                </linearGradient>
-                <linearGradient id="barGrad" x1="12" y1="18" x2="52" y2="46" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#c4b5fd" />
-                  <stop offset="1" stop-color="#818cf8" />
-                </linearGradient>
-              </defs>
-              <circle cx="32" cy="32" r="30" stroke="url(#logoGrad)" stroke-width="2" fill="rgba(99, 102, 241, 0.08)" />
-              <rect x="16" y="25" width="3.5" height="14" rx="1.75" fill="url(#barGrad)" opacity="0.7" />
-              <rect x="22" y="19" width="3.5" height="26" rx="1.75" fill="url(#barGrad)" opacity="0.85" />
-              <rect x="28" y="13" width="4" height="38" rx="2" fill="url(#logoGrad)" />
-              <rect x="34.5" y="19" width="3.5" height="26" rx="1.75" fill="url(#barGrad)" opacity="0.85" />
-              <rect x="40.5" y="25" width="3.5" height="14" rx="1.75" fill="url(#barGrad)" opacity="0.7" />
-              <circle cx="30" cy="32" r="4.5" fill="#6366f1" />
-              <circle cx="30" cy="32" r="2" fill="#fff" />
-            </svg>
-          </div>
-        </div>
-
-        <h1>AI Voice Interviewer</h1>
-        <p class="subtitle">Experience a live technical & behavioral voice interview precisely calibrated to your target company's hiring rounds, job description, and resume.</p>
+        <h1>Prepare for your next interview</h1>
+        <p class="subtitle">Practice with a focused, spoken interview tailored to the role you want. Add your experience and job details to make each question relevant.</p>
       </header>
 
       <form id="profileForm" class="setup-form" onsubmit="return false;">
@@ -75,7 +122,7 @@
           <div class="section-icon">
             <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14" aria-hidden="true"><path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd" /></svg>
           </div>
-          <span>Candidate & Target Role</span>
+          <span>Your profile</span>
         </div>
 
         <!-- Row 1: Candidate Name & Target Position -->
@@ -120,7 +167,7 @@
           <div class="section-icon">
             <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M7 3a1 1 0 000 2h6a1 1 0 100-2H7zM4 7a1 1 0 011-1h10a1 1 0 110 2H5a1 1 0 01-1-1zM2 11a2 2 0 012-2h12a2 2 0 012 2v4a2 2 0 01-2 2H4a2 2 0 01-2-2v-4z" /></svg>
           </div>
-          <span>Competencies, Resume & Requirements</span>
+          <span>Role details</span>
         </div>
 
         <!-- Row 3: Key Skills & Technologies -->
@@ -158,16 +205,15 @@
           <button id="startBtn" class="start-btn" type="button">
             <div class="btn-glow"></div>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
-            <span>Begin Voice Interview</span>
+            <span>Start practice interview</span>
           </button>
           <p id="startError" class="start-error" role="alert"></p>
 
           <!-- Feature Highlights Bar -->
           <div class="setup-feature-pills">
-            <span class="feature-pill"><span class="feature-icon">🎙️</span> 20 Spoken Questions</span>
-            <span class="feature-pill"><span class="feature-icon">⏱️</span> 30-Min Countdown</span>
-            <span class="feature-pill"><span class="feature-icon">🏢</span> Target Company Standards</span>
-            <span class="feature-pill"><span class="feature-icon">📊</span> Scorecard & Insights</span>
+            <span class="feature-pill">10 questions</span>
+            <span class="feature-pill">About 30 minutes</span>
+            <span class="feature-pill">Personalized feedback</span>
           </div>
         </div>
       </form>
@@ -200,13 +246,13 @@
         <div class="timer-pill question-timer" id="questionTimerBadge" title="Time remaining for current question answer">
           <span class="timer-icon">⏳</span>
           <span class="timer-lbl">Answer:</span>
-          <span id="questionTimeText" class="timer-digits">01:30</span>
+          <span id="questionTimeText" class="timer-digits">02:00</span>
         </div>
       </div>
 
-      <!-- Progress Badge (20 Questions) -->
+      <!-- Progress Badge (10 Questions) -->
       <div class="turn-pill" id="turnBadge">
-        Question 1 of 20
+        Question 1 of 10
       </div>
     </header>
 

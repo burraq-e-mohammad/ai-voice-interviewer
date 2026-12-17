@@ -23,7 +23,7 @@ class InterviewReplyGenerator(Protocol):
         history: list[Message] | None = None,
         profile: CandidateProfile | None = None,
         turn: int = 1,
-        max_turns: int = 20,
+        max_turns: int = 10,
     ) -> str: ...
 
     def evaluate_interview(self, profile: CandidateProfile, history: list[Message]) -> tuple[str, str]: ...
@@ -42,7 +42,7 @@ class VoiceChatPipeline:
         llm: InterviewReplyGenerator,
         tts: TextToSpeechEngine,
         memory: ConversationMemory,
-        max_turns: int = 20,
+        max_turns: int = 10,
     ) -> None:
         self._stt = stt
         self._llm = llm

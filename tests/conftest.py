@@ -6,16 +6,18 @@ so the full suite runs offline in milliseconds.
 
 import os
 from collections.abc import Iterator
+from pathlib import Path
 
 os.environ.setdefault("GEMINI_API_KEY", "test-key-not-real")
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_pipeline, get_rate_limiter
+from app.api.dependencies import get_auth_service, get_pipeline, get_rate_limiter
 from app.core.rate_limit import RateLimiter
 from app.main import app
 from app.models.schemas import CandidateProfile, Message
+from app.services.auth import AuthService
 from app.services.memory import ConversationMemory
 from app.services.pipeline import VoiceChatPipeline
 
@@ -98,10 +100,30 @@ def pipeline(fake_stt: FakeSTT, fake_llm: FakeLLM) -> VoiceChatPipeline:
 
 
 @pytest.fixture
-def client(pipeline: VoiceChatPipeline) -> Iterator[TestClient]:
+def client(
+    pipeline: VoiceChatPipeline,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[TestClient]:
     """A test client whose app uses the fake pipeline and a fresh rate limiter."""
+    monkeypatch.setattr("app.services.auth.PASSWORD_ITERATIONS", 10_000)
+    auth_service = AuthService(
+        database_path=tmp_path / "auth.sqlite3",
+        session_ttl_seconds=3600,
+    )
     app.dependency_overrides[get_pipeline] = lambda: pipeline
+    app.dependency_overrides[get_auth_service] = lambda: auth_service
     app.dependency_overrides[get_rate_limiter] = lambda: RateLimiter(100, 60)
-    yield TestClient(app, raise_server_exceptions=False)
+    test_client = TestClient(app, raise_server_exceptions=False)
+    response = test_client.post(
+        "/auth/register",
+        json={
+            "name": "Test Candidate",
+            "email": "candidate@example.com",
+            "password": "a-strong-test-password",
+        },
+    )
+    assert response.status_code == 201
+    yield test_client
     app.dependency_overrides.clear()
 

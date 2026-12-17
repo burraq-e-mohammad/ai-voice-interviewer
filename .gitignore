@@ -13,6 +13,7 @@ venv/
 # Downloaded AI models (large binary files)
 models/*
 !models/.gitkeep
+data/
 
 # Editors / OS
 .vscode/

@@ -1,9 +1,10 @@
 """Data shapes used across the AI Voice Interviewer application."""
 
+import re
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 Role = Literal["system", "user", "assistant"]
 
@@ -28,7 +29,7 @@ class ChatResult:
     reply_text: str  # what the interviewer replied (LLM output)
     reply_audio: bytes  # the spoken response as WAV audio (TTS output)
     turn: int = 1
-    max_turns: int = 20
+    max_turns: int = 10
     is_complete: bool = False
 
 
@@ -85,6 +86,59 @@ class EvaluationResponse(BaseModel):
     candidate_name: str
     position: str
     company: str
+
+
+class RegisterRequest(BaseModel):
+    """New account details."""
+
+    name: str = Field(min_length=1, max_length=150)
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Name cannot be empty.")
+        return normalized
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
+            raise ValueError("Enter a valid email address.")
+        return normalized
+
+
+class LoginRequest(BaseModel):
+    """Existing account credentials."""
+
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
+            raise ValueError("Enter a valid email address.")
+        return normalized
+
+
+class AuthenticatedUserResponse(BaseModel):
+    """Public identity fields returned after authentication."""
+
+    id: int
+    name: str
+    email: str
+
+
+class AuthSessionResponse(BaseModel):
+    """Successful authentication response."""
+
+    user: AuthenticatedUserResponse
 
 
 class ErrorDetail(BaseModel):

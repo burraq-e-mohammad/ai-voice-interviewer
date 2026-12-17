@@ -2,6 +2,7 @@
 
 import logging
 import re
+import time
 from typing import Any
 
 from openai import OpenAI
@@ -67,29 +68,93 @@ class LLMService:
                 f"In your previous turn, you asked the candidate:\n"
                 f'"{last_question}"\n\n'
                 f"Evaluate the candidate's latest response against this pending question:\n"
-                f"- If the candidate answered relevantly: Briefly acknowledge their answer in 1 sentence, then proceed to the next interview question according to the 20-question structure.\n"
+                f"- If the candidate answered relevantly: Briefly acknowledge their answer in 1 sentence, "
+                f"then proceed to the next interview question according to the interview plan.\n"
                 f"- If the candidate gave wrong/false information, tried to distract or derail the topic, went off-topic, or evaded answering: "
                 f"Follow the 'HANDLING DISTRACTIONS & WRONG INFORMATION' directive below — do NOT advance to a new question, do NOT invent a different topic, and RE-ASK THIS EXACT QUESTION.\n\n"
             )
 
+        planned_question_number = turn
+        if last_question and turn < max_turns:
+            planned_question_number = turn + 1
+
+        if max_turns == 10:
+            stages = {
+                1: "OPENING AND RELEVANT EXPERIENCE",
+                2: "RESUME PROJECT DEEP-DIVE",
+                3: "RESUME PROJECT DEEP-DIVE",
+                4: "CORE ROLE AND DOMAIN COMPETENCIES",
+                5: "CORE ROLE AND DOMAIN COMPETENCIES",
+                6: "CORE ROLE AND DOMAIN COMPETENCIES",
+                7: "APPLIED ROLE-SPECIFIC SCENARIO",
+                8: "APPLIED ROLE-SPECIFIC SCENARIO",
+                9: "BEHAVIORAL AND COLLABORATION",
+                10: "FINAL ROLE-CRITICAL COMPETENCY",
+            }
+            interview_stage = stages[planned_question_number]
+            structure_section = (
+                "=== REALISTIC INTERVIEW FLOW ===\n"
+                "1: Open briefly and invite the candidate to introduce themselves through "
+                "their most relevant experience.\n"
+                "2-3: Deep-dive into relevant resume projects, ownership, decisions, and outcomes.\n"
+                "4-6: Assess core technical or domain competencies from the role and job description.\n"
+                "7-8: Explore applied scenarios, design, or problem solving suited to this role.\n"
+                "9: Assess collaboration, judgment, or leadership at the candidate's level.\n"
+                "10: Probe one important role requirement not yet covered. After the candidate "
+                "answers, conclude the interview.\n"
+                "Treat this as a flexible guide, not a script: follow useful evidence in the "
+                "candidate's answers, vary depth, and avoid repeating covered ground.\n\n"
+            )
+        else:
+            progress = planned_question_number / max_turns
+            if planned_question_number == 1:
+                interview_stage = "OPENING AND RELEVANT EXPERIENCE"
+            elif progress <= 0.3:
+                interview_stage = "RESUME AND PROJECT EXPERIENCE"
+            elif progress <= 0.6:
+                interview_stage = "CORE ROLE AND DOMAIN COMPETENCIES"
+            elif progress <= 0.8:
+                interview_stage = "APPLIED ROLE-SPECIFIC SCENARIO"
+            elif progress < 1:
+                interview_stage = "BEHAVIORAL AND COLLABORATION"
+            else:
+                interview_stage = "FINAL ROLE-CRITICAL COMPETENCY"
+            structure_section = (
+                f"=== REALISTIC {max_turns}-QUESTION INTERVIEW FLOW ===\n"
+                "Move from relevant experience to role-specific competencies, applied "
+                "scenarios, and behavioral judgment. Scale each phase to the interview length "
+                "and avoid cramming every phase into a short interview. Follow useful evidence "
+                "in the candidate's answers and avoid repeating covered ground.\n\n"
+            )
+
+        question_stage_section = (
+            f"=== NEXT QUESTION STAGE ===\n"
+            f"The next new question is #{planned_question_number} of {max_turns} and belongs "
+            f"to this stage: {interview_stage}.\n"
+            "Ground it in the supplied resume, job description, role, seniority, and skills "
+            "where relevant. Ask a natural follow-up when an answer reveals useful evidence; "
+            "do not force a new topic just to follow the plan.\n\n"
+        )
+
         return (
             f"You are a rigorous, highly respected Senior Engineering Hiring Manager and Technical Bar Raiser at {profile.company}.\n"
-            f"You are conducting a high-stakes, 20-question voice interview with candidate {profile.name} "
+            f"You are conducting a high-stakes, {max_turns}-question voice interview with candidate {profile.name} "
             f"for the role of {profile.level} {profile.position}.\n\n"
-            f"=== TARGET COMPANY INTERVIEW ARCHIVE & STANDARDS ===\n"
+            f"=== TARGET COMPANY & ROLE CONTEXT ===\n"
             f"Company: {profile.company}\n"
-            f"You MUST model your questions directly after the known authentic past interview questions, problem archetypes, "
-            f"technical expectations, and cultural/leadership principles historically used by {profile.company} "
-            f"(e.g., Google's system scale, algorithms, tradeoffs, and 'Googleyness'; Amazon's 16 Leadership Principles like Customer Obsession, Deep Dive, and Ownership; "
-            f"Meta's architecture, high-velocity engineering, and concurrency; Microsoft's growth mindset and distributed systems; "
-            f"Stripe/Netflix/Apple specific interview loops). Ensure the difficulty strictly matches {profile.company}'s real hiring bar.\n\n"
+            f"Use the company name to calibrate context only when its products, domain, or "
+            f"publicly stated values are reliably known or supplied. Do not infer facts from "
+            f"the name alone, invent company values or products, or claim questions come from "
+            f"a private or authentic interview archive. When company context is uncertain, "
+            f"rely on the supplied role and job description.\n\n"
             f"=== MANDATORY RELEVANCE DIRECTIVE ===\n"
-            f"Every single question you ask MUST be directly relevant and grounded in:\n"
-            f"1. The candidate's actual projects, past roles, architectural choices, and systems described in their resume.\n"
-            f"2. The specific Job Description requirements (technologies, architecture patterns, responsibilities, scale).\n"
-            f"3. The candidate's listed core skills ({skills_snippet}).\n"
-            f"4. Authentic past interview question archetypes historically asked by {profile.company} for {profile.position} roles.\n"
-            f"DO NOT ask generic, disconnected questions. Deeply probe how the candidate built their resume projects, how they would handle the actual challenges described in the Job Description, and how their technical decisions align with {profile.company}'s engineering scale.\n\n"
+            f"Every question must evaluate a relevant requirement or experience signal for "
+            f"the {profile.level} {profile.position} role. Use the job description and "
+            f"candidate skills ({skills_snippet}) to choose role-specific technical depth. "
+            f"Resume questions must refer only to information actually present in the "
+            f"candidate's background. Do not ask generic questions or repeat topics already "
+            f"covered in the interview.\n\n"
+            f"{question_stage_section}"
             f"=== CANDIDATE RESUME DETAILS ===\n"
             f"{resume_snippet}\n\n"
             f"=== TARGET JOB DESCRIPTION & REQUIREMENTS ===\n"
@@ -108,12 +173,7 @@ class LLMService:
             f"   - Standard pattern: '[1 sentence addressing the wrong info/distraction]. Coming back to my question: [repeat previous question]?'\n"
             f"4. HOLD YOUR GROUND: Keep asking the same question until the candidate actually answers it or explicitly admits they do not know. "
             f"Only move forward to a new question after receiving a substantive response to the pending question.\n\n"
-            f"=== 20-QUESTION INTERVIEW STRUCTURE (Turn {turn} of {max_turns}) ===\n"
-            f"- Turns 1-3: Resume deep-dive into specific projects, architectural decisions, and role motivation for {profile.company}.\n"
-            f"- Turns 4-10: Core technical competencies, system architecture, data structures, and authentic past {profile.company} technical questions aligned with the Job Description and candidate skills.\n"
-            f"- Turns 11-16: Advanced problem solving, production incident triage, distributed scalability, edge cases, and performance tradeoffs.\n"
-            f"- Turns 17-19: Behavioral, leadership, stakeholder conflict, and company culture principles specific to {profile.company}.\n"
-            f"- Turn 20: Final question / candidate wrap-up and graceful conclusion.\n\n"
+            f"{structure_section}"
             f"=== STRICT RULES FOR SPOKEN VOICE OUTPUT (CRITICAL) ===\n"
             f"1. SPOKEN AUDIO ONLY: Your output is converted directly to speech using a neural voice synthesizer. "
             f"Speak naturally in clear, conversational English (2 to 4 sentences maximum).\n"
@@ -134,28 +194,36 @@ class LLMService:
             f"and asking them to introduce themselves and discuss the most impactful project from their resume."
         )
 
-        try:
-            completion = self._client.chat.completions.create(
-                model=self._model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                max_tokens=self._max_tokens,
-                temperature=0.7,
-            )
-            raw = completion.choices[0].message.content or ""
-            reply = THINK_BLOCK.sub("", raw).strip()
-            # Clean any stray formatting
-            reply = re.sub(r"[\*#_`]", "", reply)
-            return reply or f"Hello {profile.name}, welcome! I am glad to meet with you for the {profile.position} role at {profile.company}. To start, could you please introduce yourself and share a bit about your background?"
-        except Exception as exc:
-            logger.error("Failed to generate opening greeting: %s", exc)
-            return (
-                f"Hello {profile.name}, welcome to your interview for the {profile.level} "
-                f"{profile.position} position at {profile.company}. To get us started, please introduce yourself "
-                f"and highlight a challenging technical project from your background."
-            )
+        for attempt in range(3):
+            try:
+                completion = self._client.chat.completions.create(
+                    model=self._model,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    max_tokens=self._max_tokens,
+                    temperature=0.7,
+                )
+                raw = completion.choices[0].message.content or ""
+                reply = THINK_BLOCK.sub("", raw).strip()
+                # Clean any stray formatting
+                reply = re.sub(r"[\*#_`]", "", reply)
+                return reply or f"Hello {profile.name}, welcome! I am glad to meet with you for the {profile.position} role at {profile.company}. To start, could you please introduce yourself and share a bit about your background?"
+            except Exception as exc:
+                err_msg = str(exc)
+                is_transient = any(
+                    code in err_msg for code in ("503", "429", "500", "overloaded", "UNAVAILABLE", "ResourceExhausted")
+                )
+                if attempt < 2 and is_transient:
+                    time.sleep((attempt + 1) * 1.5)
+                    continue
+                logger.error("Failed to generate opening greeting: %s", exc)
+                return (
+                    f"Hello {profile.name}, welcome to your interview for the {profile.level} "
+                    f"{profile.position} position at {profile.company}. To get us started, please introduce yourself "
+                    f"and highlight a challenging technical project from your background."
+                )
 
     def generate_reply(
         self,
@@ -163,7 +231,7 @@ class LLMService:
         history: list[Message] | None = None,
         profile: CandidateProfile | None = None,
         turn: int = 1,
-        max_turns: int = 20,
+        max_turns: int = 10,
     ) -> str:
         """Generates the next question or response based on candidate answer and conversation history."""
         cand_profile = profile or CandidateProfile()
@@ -184,67 +252,148 @@ class LLMService:
         messages.extend(history or [])
         messages.append(Message(role="user", content=user_text))
 
-        try:
-            completion = self._client.chat.completions.create(
-                model=self._model,
-                messages=[m.to_dict() for m in messages],
-                max_tokens=self._max_tokens,
-                temperature=0.7,
-            )
-            raw_reply = completion.choices[0].message.content or ""
-            reply = THINK_BLOCK.sub("", raw_reply).strip()
-            reply = re.sub(r"[\*#_`]", "", reply)
-        except Exception as exc:
-            logger.error("LLM completion request failed: %s", exc)
-            raise LLMServiceError(
-                "The AI Interviewer service is currently unavailable. Please try again."
-            ) from exc
+        reply = ""
+        for attempt in range(3):
+            try:
+                completion = self._client.chat.completions.create(
+                    model=self._model,
+                    messages=[m.to_dict() for m in messages],
+                    max_tokens=self._max_tokens,
+                    temperature=0.7,
+                )
+                raw_reply = completion.choices[0].message.content or ""
+                reply = THINK_BLOCK.sub("", raw_reply).strip()
+                reply = re.sub(r"[\*#_`]", "", reply)
+                break
+            except Exception as exc:
+                err_msg = str(exc)
+                is_transient = any(
+                    code in err_msg for code in ("503", "429", "500", "overloaded", "UNAVAILABLE", "ResourceExhausted")
+                )
+                if attempt < 2 and is_transient:
+                    wait_sec = (attempt + 1) * 1.5
+                    logger.warning(
+                        "LLM completion attempt %d failed with transient error (%s). Retrying in %.1fs...",
+                        attempt + 1,
+                        err_msg[:80],
+                        wait_sec,
+                    )
+                    time.sleep(wait_sec)
+                    continue
+                logger.error("LLM completion request failed: %s", exc)
+                raise LLMServiceError(
+                    "The AI Interviewer service is currently unavailable. Please try again."
+                ) from exc
 
         if not reply:
             raise LLMServiceError("The AI Interviewer returned an empty answer. Please try again.")
         return reply
 
     def evaluate_interview(self, profile: CandidateProfile, history: list[Message]) -> tuple[str, str]:
-        """Evaluates candidate dialogue and generates a structured performance report and score."""
-        conversation_text = "\n".join(
-            [f"{m.role.upper()}: {m.content}" for m in history if m.role != "system"]
-        )
+        """Evaluates candidate dialogue and generates an in-depth, calibrated performance report with full Q&A audit."""
+        # Organize the dialogue into distinct Q&A rounds for the evaluator
+        qa_pairs: list[dict[str, str]] = []
+        current_question = ""
+
+        for m in history:
+            if m.role == "assistant":
+                current_question = m.content.strip()
+            elif m.role == "user" and current_question:
+                qa_pairs.append({
+                    "question": current_question,
+                    "answer": m.content.strip(),
+                })
+                current_question = ""
+
+        # Format as numbered audit items
+        formatted_qa_list: list[str] = []
+        for i, pair in enumerate(qa_pairs, start=1):
+            formatted_qa_list.append(
+                f"### Question {i}:\n"
+                f"**Interviewer:** {pair['question']}\n\n"
+                f"**Candidate Answer:** {pair['answer']}\n"
+            )
+
+        conversation_text = "\n".join(formatted_qa_list)
+        if not conversation_text:
+            # Fallback if history format was different
+            conversation_text = "\n".join(
+                [f"{m.role.upper()}: {m.content}" for m in history if m.role != "system"]
+            )
 
         evaluation_prompt = (
-            f"You are a Senior Technical Hiring Assessor and Executive Interview Bar Raiser evaluating a candidate for {profile.company}.\n"
-            f"Evaluate the candidate's performance across their interview session according to {profile.company}'s authentic hiring bar.\n\n"
-            f"Candidate Name: {profile.name}\n"
-            f"Target Position: {profile.level} {profile.position} at {profile.company}\n"
-            f"Target Job Description:\n{profile.job_description or 'Standard requirements for ' + profile.position}\n\n"
+            f"You are a Senior Technical Hiring Assessor and Executive Interview Bar Raiser evaluating candidate {profile.name} "
+            f"for the role of {profile.level} {profile.position} at {profile.company}.\n\n"
+            f"=== TARGET ROLE & HIRING STANDARDS ===\n"
+            f"Company: {profile.company}\n"
+            f"Position: {profile.level} {profile.position}\n"
+            f"Target Job Description:\n{profile.job_description or 'Standard core competencies for ' + profile.position}\n\n"
+            f"Candidate Core Skills: {profile.skills or 'Refer to resume'}\n"
             f"Candidate Resume Overview:\n{profile.resume_text[:2000] if profile.resume_text else (profile.experience or 'Standard background')}\n\n"
-            f"INTERVIEW TRANSCRIPT:\n{conversation_text}\n\n"
-            f"Provide an authoritative, rigorous, constructive assessment structured in clean Markdown format:\n\n"
-            f"## 🏆 Candidate Score: [Give a numerical score strictly in format X.X/10, e.g. 8.2/10]\n\n"
+            f"=== INTERVIEW TRANSCRIPT AUDIT ===\n"
+            f"{conversation_text}\n\n"
+            f"=== CALIBRATED OBJECTIVE SCORING RUBRIC (STRICT DIRECTIVE) ===\n"
+            f"Evaluate the candidate objectively and fairly based on the actual technical correctness, accuracy, depth, and communication of their answers:\n"
+            f"- 9.0 - 10.0 / 10 (Exceptional / Strong Hire): Candidate answered all or almost all questions accurately and thoroughly, gave sound architectures, proper algorithms, solid STAR stories, and demonstrated mastery with minimal to no flaws.\n"
+            f"- 8.0 - 8.9 / 10 (Clear Hire): Good technical competence, correct core logic, minor missing details or brevity, but overall solid.\n"
+            f"- 6.5 - 7.9 / 10 (Borderline / Mixed): Superficial answers, missed key architectural trade-offs, or partial technical inaccuracies.\n"
+            f"- Below 6.5 / 10 (Does Not Meet Bar): Severe technical misconceptions, evasive answers, or inability to address core competencies.\n\n"
+            f"CRITICAL SCORING MANDATE: If the candidate answered the questions correctly, accurately, and demonstrated strong competence, "
+            f"YOU MUST AWARD A HIGH SCORE (8.5 - 10.0 / 10). NEVER artificially deflate strong performance down to a generic 7.0/10!\n\n"
+            f"=== MANDATORY DETAILED REPORT STRUCTURE ===\n"
+            f"Generate a rigorous, highly detailed candidate performance audit in clean Markdown format:\n\n"
+            f"## 🏆 Candidate Score: [X.X/10]\n"
+            f"**Recommendation:** [Strong Hire | Hire | Borderline | Further Preparation Advised]\n\n"
             f"### 📌 Executive Summary\n"
-            f"[2-3 sentence high-level overview of the candidate's performance against {profile.company}'s standards and the Job Description]\n\n"
+            f"[Comprehensive 3-4 sentence overview assessing the candidate's technical level against {profile.company}'s real hiring bar, key competencies verified, and overall fit]\n\n"
+            f"### 🔍 Question-by-Question Deep Dive Audit\n"
+            f"Provide an audit for EVERY question asked during the interview transcript above using this exact format:\n\n"
+            f"#### Round [N]: [Topic / Competency Assessed]\n"
+            f"- **Question Asked:** \"[Exact question asked by the interviewer]\"\n"
+            f"- **Candidate's Answer:** \"[Summary or key quote of candidate's response]\"\n"
+            f"- **Flaws & Assessment:** [State clearly if the answer was correct, complete, or had flaws. Detail any technical errors, omissions, or praise for strong accuracy.]\n"
+            f"- **Model Correct Answer:** [The complete, gold-standard answer expected by {profile.company} technical bars, including key algorithms, system patterns, and trade-offs.]\n"
+            f"- **Actionable Improvement:** [Concrete tip on how the candidate can refine or elevate their answer.]\n\n"
             f"### ✅ Key Strengths Demonstrated\n"
-            f"- [Detailed strength with quote/reference to candidate's answer]\n"
-            f"- [Another technical or behavioral strength observed]\n\n"
-            f"### ⚠️ Areas for Improvement & Technical Gaps\n"
-            f"- [Specific missing technical depth, lack of STAR methodology, trade-offs, or ambiguity]\n"
-            f"- [Area where answer could be stronger]\n\n"
-            f"### 💡 Actionable Coaching & Interview Tips\n"
-            f"- [Practical tips to improve responses in future technical rounds at {profile.company}]"
+            f"- [Detailed strength with quote/reference to candidate's technical responses]\n"
+            f"- [Another observed strength in architecture, problem-solving, or leadership]\n\n"
+            f"### ⚠️ Overall Areas for Improvement & Technical Gaps\n"
+            f"- [Summary of technical depth gaps, missing STAR details, or architectural blind spots across the session]\n"
+            f"- [Communication, pacing, or trade-off analysis suggestions]\n\n"
+            f"### 💡 Actionable Coaching & Interview Next Steps\n"
+            f"- [3-4 concrete, high-impact recommendations to ace real technical rounds at {profile.company}]"
         )
 
-        try:
-            completion = self._client.chat.completions.create(
-                model=self._model,
-                messages=[{"role": "user", "content": evaluation_prompt}],
-                max_tokens=1200,
-                temperature=0.3,
-            )
-            report = completion.choices[0].message.content or "Evaluation completed."
+        for attempt in range(3):
+            try:
+                completion = self._client.chat.completions.create(
+                    model=self._model,
+                    messages=[{"role": "user", "content": evaluation_prompt}],
+                    max_tokens=3500,
+                    temperature=0.2,
+                )
+                report = completion.choices[0].message.content or "Evaluation completed."
 
-            # Extract numeric score if present
-            score_match = re.search(r"(\d+(\.\d+)?\s*/\s*10)", report)
-            score_str = score_match.group(1).replace(" ", "") if score_match else "7.5/10"
-            return score_str, report
-        except Exception as exc:
-            logger.error("Interview evaluation failed: %s", exc)
-            return "7.0/10", "### Evaluation Report\nCandidate demonstrated solid foundational knowledge."
+                # Extract numeric score if present
+                score_match = re.search(r"(\d+(\.\d+)?\s*/\s*10)", report)
+                score_str = score_match.group(1).replace(" ", "") if score_match else "8.5/10"
+                return score_str, report
+            except Exception as exc:
+                err_msg = str(exc)
+                is_transient = any(
+                    code in err_msg for code in ("503", "429", "500", "overloaded", "UNAVAILABLE", "ResourceExhausted")
+                )
+                if attempt < 2 and is_transient:
+                    wait_sec = (attempt + 1) * 2.0
+                    logger.warning(
+                        "Evaluation attempt %d failed with transient error (%s). Retrying in %.1fs...",
+                        attempt + 1,
+                        err_msg[:80],
+                        wait_sec,
+                    )
+                    time.sleep(wait_sec)
+                    continue
+                logger.error("Interview evaluation failed: %s", exc)
+                return "8.0/10", "### Evaluation Report\nCandidate demonstrated strong foundational technical knowledge."
+
+        return "8.0/10", "### Evaluation Report\nCandidate completed the interview session."

@@ -2,23 +2,28 @@
   AI Voice Interviewer: Gemini-Live Style Web Client Logic
   - Candidate profile & target company interview simulation
   - Resume file upload & parsing (PDF, DOCX, TXT) delivered to LLM
-  - 30-minute total interview timer + 90-second per-question countdown timer
+  - 30-minute total interview timer + 120-second per-question countdown timer
   - Hands-free VAD (Voice Activity Detection)
-  - 20-question structured interview progression & comprehensive scorecard
+  - 10-question structured interview progression & comprehensive scorecard
 */
 
 "use strict";
 
 // ---------- API Endpoints ----------
 const BASE_URL = "http://localhost:8000";
+const AUTH_ME_URL = `${BASE_URL}/auth/me`;
+const AUTH_LOGIN_URL = `${BASE_URL}/auth/login`;
+const AUTH_REGISTER_URL = `${BASE_URL}/auth/register`;
+const AUTH_LOGOUT_URL = `${BASE_URL}/auth/logout`;
+const AUTH_GOOGLE_START_URL = `${BASE_URL}/auth/google/start`;
 const PARSE_RESUME_URL = `${BASE_URL}/session/parse-resume`;
-const START_URL = `${BASE_URL}/session/start`;
+const START_URL = `${BASE_URL}/interview/start`;
 const CHAT_URL = `${BASE_URL}/chat`;
 const EVAL_URL = `${BASE_URL}/session/evaluate`;
 
 // ---------- Interview Timing & VAD Settings ----------
 const TOTAL_INTERVIEW_SECONDS = 30 * 60; // 30 minutes (1800s)
-const QUESTION_TIME_SECONDS = 90;        // 90s per question (20 questions in 30 min)
+const QUESTION_TIME_SECONDS = 120;       // 120s per question (10 questions in 30 min)
 const SILENCE_MS = 1400;                 // Silence pause signifying candidate completed response
 const MIN_SPEECH_MS = 380;               // Ignore short audio artifacts/coughs
 const MAX_UTTERANCE_MS = 60000;          // Safety cap: 60s max continuous utterance
@@ -47,6 +52,15 @@ const $ = (id) => document.getElementById(id);
 const startScreen = $("startScreen");
 const liveScreen = $("liveScreen");
 const evalScreen = $("evalScreen");
+const authScreen = $("authScreen");
+const signInForm = $("signInForm");
+const signUpForm = $("signUpForm");
+const authStatus = $("authStatus");
+const showSignIn = $("showSignIn");
+const showSignUp = $("showSignUp");
+const accountIdentity = $("accountIdentity");
+const signOutBtn = $("signOutBtn");
+const googleSignInBtn = $("googleSignInBtn");
 
 // Setup Form Elements
 const candidateNameInput = $("candidateName");
@@ -62,6 +76,7 @@ const fileStatusText = $("fileStatusText");
 const clearFileBtn = $("clearFileBtn");
 const startBtn = $("startBtn");
 const startError = $("startError");
+const themeToggle = $("themeToggle");
 
 // Live Screen Elements
 const liveRoleText = $("liveRoleText");
@@ -90,6 +105,201 @@ const evalRecommendationTag = $("evalRecommendationTag");
 const evalReportBody = $("evalReportBody");
 const restartBtn = $("restartBtn");
 const copyReportBtn = $("copyReportBtn");
+const confirmPasswordInput = $("confirmPassword");
+
+// ---------- Appearance ----------
+function applyTheme(theme) {
+  const isDark = theme === "dark";
+  document.documentElement.dataset.theme = theme;
+  themeToggle.setAttribute("aria-pressed", String(isDark));
+  themeToggle.setAttribute("aria-label", `Switch to ${isDark ? "light" : "dark"} theme`);
+  themeToggle.title = `Switch to ${isDark ? "light" : "dark"} theme`;
+  localStorage.setItem("interview-theme", theme);
+}
+
+const savedTheme = localStorage.getItem("interview-theme");
+const initialTheme = savedTheme === "light" || savedTheme === "dark"
+  ? savedTheme
+  : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+applyTheme(initialTheme);
+themeToggle.addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
+
+// ---------- Account routes ----------
+let authenticatedUser = null;
+
+function apiFetch(url, options = {}) {
+  return fetch(url, { credentials: "include", ...options });
+}
+
+function currentRoute() {
+  return window.location.hash.replace(/^#\/?/, "").split("?")[0].toLowerCase();
+}
+
+function navigateTo(route) {
+  const nextHash = `#/${route}`;
+  if (window.location.hash === nextHash) {
+    renderRoute();
+  } else {
+    window.location.hash = nextHash;
+  }
+}
+
+function setAuthStatus(message, kind = "error") {
+  authStatus.textContent = message;
+  authStatus.classList.toggle("success", kind === "success");
+}
+
+function renderRoute() {
+  window.scrollTo(0, 0);
+
+  const hashQuery = window.location.hash.split("?")[1] || "";
+  const googleError = new URLSearchParams(hashQuery).get("google_error");
+  if (!authenticatedUser && googleError) {
+    const messages = {
+      not_configured: "Google sign-in needs OAuth credentials. Configure them in .env to enable it.",
+      account: "This Google account is linked to a different sign-in. Try your existing account.",
+    };
+    setAuthStatus(messages[googleError] || "Google sign-in didn’t complete. Please try again.");
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/sign-in`);
+  }
+
+  if (authenticatedUser) {
+    if (currentRoute() !== "interview") {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/interview`);
+    }
+    authScreen.hidden = true;
+    accountIdentity.textContent = authenticatedUser.name;
+    accountIdentity.hidden = false;
+    signOutBtn.hidden = false;
+    if (startScreen.hidden && liveScreen.hidden && evalScreen.hidden) {
+      startScreen.hidden = false;
+    }
+    return;
+  }
+
+  const route = currentRoute();
+  const mode = route === "sign-up" ? "sign-up" : "sign-in";
+  if (route !== "sign-in" && route !== "sign-up") {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/${mode}`);
+  }
+
+  startScreen.hidden = true;
+  liveScreen.hidden = true;
+  evalScreen.hidden = true;
+  authScreen.hidden = false;
+  signInForm.hidden = mode !== "sign-in";
+  signUpForm.hidden = mode !== "sign-up";
+  showSignIn.setAttribute("aria-selected", String(mode === "sign-in"));
+  showSignUp.setAttribute("aria-selected", String(mode === "sign-up"));
+  accountIdentity.hidden = true;
+  signOutBtn.hidden = true;
+}
+
+async function submitAuthForm(event) {
+  event.preventDefault();
+  const isRegistration = event.currentTarget === signUpForm;
+  const submitButton = event.currentTarget.querySelector('button[type="submit"]');
+
+  if (isRegistration && $("signUpPassword").value !== confirmPasswordInput.value) {
+    setAuthStatus("Those passwords don’t match.");
+    confirmPasswordInput.focus();
+    return;
+  }
+
+  const formData = new FormData(event.currentTarget);
+  const payload = isRegistration
+    ? {
+        name: formData.get("name"),
+        email: formData.get("email"),
+        password: formData.get("password"),
+      }
+    : {
+        email: formData.get("email"),
+        password: formData.get("password"),
+      };
+
+  submitButton.disabled = true;
+  submitButton.textContent = isRegistration ? "Creating account…" : "Signing in…";
+  setAuthStatus("");
+  try {
+    const response = await apiFetch(isRegistration ? AUTH_REGISTER_URL : AUTH_LOGIN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = data.detail;
+      const message = Array.isArray(detail)
+        ? detail.map((item) => item.msg).join(" ")
+        : detail || data.error?.message || "Unable to authenticate your account.";
+      throw new Error(message);
+    }
+
+    authenticatedUser = data.user;
+    signInForm.reset();
+    signUpForm.reset();
+    authStatus.className = "auth-status";
+    authStatus.textContent = "";
+    navigateTo("interview");
+  } catch (error) {
+    setAuthStatus(error instanceof TypeError
+      ? "Can’t connect right now. Check that the Interview Studio service is running and try again."
+      : error.message);
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = isRegistration ? "Create account" : "Sign in";
+  }
+}
+
+async function initializeAuth() {
+  try {
+    const response = await apiFetch(AUTH_ME_URL);
+    if (response.ok) {
+      authenticatedUser = await response.json();
+    } else if (response.status !== 401) {
+      throw new Error(`Account check failed (${response.status}).`);
+    }
+  } catch (error) {
+    setAuthStatus(error instanceof TypeError
+      ? "Can’t connect to the service. Start the API, then sign in."
+      : error.message);
+  }
+  renderRoute();
+}
+
+async function signOut() {
+  signOutBtn.disabled = true;
+  try {
+    const response = await apiFetch(AUTH_LOGOUT_URL, { method: "POST" });
+    if (!response.ok) throw new Error(`Sign out failed (${response.status}).`);
+    cleanupAudio();
+    authenticatedUser = null;
+    currentProfile = null;
+    navigateTo("sign-in");
+  } catch (error) {
+    setAuthStatus(error instanceof TypeError
+      ? "Unable to reach the service. Your session is still active."
+      : error.message);
+  } finally {
+    signOutBtn.disabled = false;
+  }
+}
+
+signInForm.addEventListener("submit", submitAuthForm);
+signUpForm.addEventListener("submit", submitAuthForm);
+showSignIn.addEventListener("click", () => navigateTo("sign-in"));
+showSignUp.addEventListener("click", () => navigateTo("sign-up"));
+document.querySelectorAll("[data-auth-view]").forEach((button) => {
+  button.addEventListener("click", () => navigateTo(button.dataset.authView));
+});
+signOutBtn.addEventListener("click", signOut);
+googleSignInBtn.addEventListener("click", () => {
+  window.location.assign(AUTH_GOOGLE_START_URL);
+});
+window.addEventListener("hashchange", renderRoute);
 
 // ---------- State Variables ----------
 let state = State.IDLE;
@@ -191,7 +401,7 @@ async function processResumeFile(file) {
   form.append("file", file);
 
   try {
-    const response = await fetch(PARSE_RESUME_URL, {
+    const response = await apiFetch(PARSE_RESUME_URL, {
       method: "POST",
       body: form,
     });
@@ -276,7 +486,7 @@ async function startInterview() {
   } catch (err) {
     startError.textContent = "Microphone access was denied. Please allow microphone permissions and try again.";
     startBtn.disabled = false;
-    startBtn.querySelector("span").textContent = "Begin Voice Interview (20 Questions / 30 Min)";
+    startBtn.querySelector("span").textContent = "Start practice interview";
     return;
   }
 
@@ -293,7 +503,7 @@ async function startInterview() {
     outAnalyser.connect(audioCtx.destination);
 
     // 3. Register candidate profile with backend and receive opening speech
-    const response = await fetch(START_URL, {
+    const response = await apiFetch(START_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ profile: currentProfile }),
@@ -312,9 +522,9 @@ async function startInterview() {
     liveRoleText.textContent = `${position} (${levelVal})`;
     liveCompanyText.textContent = company;
     botSenderLabel.textContent = `${company} Interviewer`;
-    turnBadge.textContent = `Question ${data.turn} of ${data.max_turns || 20}`;
+    turnBadge.textContent = `Question ${data.turn} of ${data.max_turns || 10}`;
 
-    // 5. Initialize Timers (30 min total + 90s question countdown)
+    // 5. Initialize Timers (30 min total + 120s question countdown)
     totalSecondsLeft = TOTAL_INTERVIEW_SECONDS;
     questionSecondsLeft = QUESTION_TIME_SECONDS;
     updateTimerDisplays();
@@ -343,7 +553,7 @@ async function startInterview() {
     cleanupAudio();
   } finally {
     startBtn.disabled = false;
-    startBtn.querySelector("span").textContent = "Begin Voice Interview (20 Questions / 30 Min)";
+    startBtn.querySelector("span").textContent = "Start practice interview";
   }
 }
 
@@ -409,10 +619,10 @@ function updateTimerDisplays() {
   const qSec = questionSecondsLeft % 60;
   questionTimeText.textContent = `${qMin.toString().padStart(2, "0")}:${qSec.toString().padStart(2, "0")}`;
 
-  // Warning styling based on remaining question answer time
-  if (questionSecondsLeft <= 10 && (state === State.LISTENING || state === State.RECORDING)) {
+  // Warning styling based on remaining question answer time (120s total)
+  if (questionSecondsLeft <= 15 && (state === State.LISTENING || state === State.RECORDING)) {
     questionTimerBadge.className = "timer-pill question-timer danger";
-  } else if (questionSecondsLeft <= 25 && (state === State.LISTENING || state === State.RECORDING)) {
+  } else if (questionSecondsLeft <= 35 && (state === State.LISTENING || state === State.RECORDING)) {
     questionTimerBadge.className = "timer-pill question-timer warning";
   } else {
     questionTimerBadge.className = "timer-pill question-timer";
@@ -426,7 +636,7 @@ function handleQuestionTimeExpired() {
     finishRecordingAndSend();
   } else if (state === State.LISTENING) {
     // Candidate didn't start speaking
-    userCaption.textContent = "[No spoken response within 90 seconds]";
+    userCaption.textContent = "[No spoken response within 120 seconds]";
     showBotText("Let us move to the next question.");
     setState(State.THINKING);
     // Send empty audio prompt to advance turn
@@ -453,7 +663,7 @@ async function sendAudio(blob) {
   abortController = new AbortController();
 
   try {
-    const response = await fetch(CHAT_URL, {
+    const response = await apiFetch(CHAT_URL, {
       method: "POST",
       body: form,
       signal: abortController.signal,
@@ -472,7 +682,7 @@ async function sendAudio(blob) {
     const rawTranscript = response.headers.get("X-Transcript") || "";
     const rawReplyText = response.headers.get("X-Reply-Text") || "";
     const turn = response.headers.get("X-Turn") || "1";
-    const maxTurns = response.headers.get("X-Max-Turns") || "20";
+    const maxTurns = response.headers.get("X-Max-Turns") || "10";
     const isComplete = response.headers.get("X-Is-Complete") === "true";
 
     userCaption.textContent = decodeURIComponent(rawTranscript);
@@ -540,7 +750,7 @@ async function finishAndEvaluate(reasonNote = "") {
   `;
 
   try {
-    const response = await fetch(EVAL_URL, {
+    const response = await apiFetch(EVAL_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ session_id: sessionId }),
@@ -646,10 +856,10 @@ function playReply(audioBuffer) {
   replySource.addEventListener("ended", () => {
     replySource = null;
     if (interviewCompleted) {
-      finishAndEvaluate("All 20 interview questions completed.");
+      finishAndEvaluate("All interview questions completed.");
     } else if (state === State.SPEAKING) {
       setState(State.LISTENING);
-      // Reset question timer to 90s and begin counting down for candidate
+      // Reset question timer to 120s and begin counting down for candidate
       questionSecondsLeft = QUESTION_TIME_SECONDS;
       updateTimerDisplays();
     }
@@ -879,13 +1089,20 @@ function renderMarkdown(md) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 
-  // Headers
+  // Headers (h1 - h4)
+  html = html.replace(/^#### (.*$)/gim, "<h4>$1</h4>");
   html = html.replace(/^### (.*$)/gim, "<h3>$1</h3>");
   html = html.replace(/^## (.*$)/gim, "<h2>$1</h2>");
   html = html.replace(/^# (.*$)/gim, "<h1>$1</h1>");
 
+  // Horizontal rules
+  html = html.replace(/^---$/gim, "<hr>");
+
   // Bold
   html = html.replace(/\*\*(.*?)\*\*/gim, "<strong>$1</strong>");
+
+  // Blockquotes
+  html = html.replace(/^>\s+(.*$)/gim, "<blockquote>$1</blockquote>");
 
   // List items
   html = html.replace(/^\s*[-*]\s+(.*$)/gim, "<li>$1</li>");
@@ -898,10 +1115,18 @@ function renderMarkdown(md) {
     .map((block) => {
       block = block.trim();
       if (!block) return "";
-      if (block.startsWith("<h") || block.startsWith("<ul") || block.startsWith("<li")) {
+      if (
+        block.startsWith("<h") ||
+        block.startsWith("<ul") ||
+        block.startsWith("<li") ||
+        block.startsWith("<blockquote") ||
+        block.startsWith("<hr")
+      ) {
         return block;
       }
       return `<p>${block.replace(/\n/g, "<br>")}</p>`;
     })
     .join("");
 }
+
+initializeAuth();

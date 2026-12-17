@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=30.0, gt=0)
 
     # --- Interview Session Parameters --------------------------------------
-    max_interview_turns: int = Field(default=20, ge=1, le=50)
+    max_interview_turns: int = Field(default=10, ge=1, le=50)
 
     # --- Speech-to-Text (faster-whisper) ----------------------------------
     whisper_model_size: str = "base"
@@ -49,12 +49,18 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5500",
         "http://localhost:8000",
         "http://127.0.0.1:8000",
-        "*",
     ]
     enable_docs: bool = True
 
     # --- Session Storage --------------------------------------------------
     max_sessions: int = Field(default=1000, gt=0)
+    auth_database_path: str = str(PROJECT_ROOT / "data" / "auth.sqlite3")
+    auth_session_ttl_seconds: int = Field(default=60 * 60 * 24 * 7, gt=0)
+    auth_cookie_secure: bool = False
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: SecretStr = Field(default=SecretStr(""))
+    google_oauth_redirect_uri: str = "http://localhost:8000/auth/google/callback"
+    frontend_url: str = "http://localhost:5500"
 
 
 @lru_cache

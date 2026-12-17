@@ -2,10 +2,11 @@
 
 from functools import lru_cache
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 
 from app.config import Settings, get_settings
 from app.core.rate_limit import RateLimiter
+from app.services.auth import AuthenticatedUser, AuthService
 from app.services.llm import LLMService
 from app.services.memory import ConversationMemory
 from app.services.pipeline import VoiceChatPipeline
@@ -56,6 +57,28 @@ def get_rate_limiter() -> RateLimiter:
         max_requests=settings.rate_limit_requests,
         window_seconds=settings.rate_limit_window_seconds,
     )
+
+
+@lru_cache
+def get_auth_service() -> AuthService:
+    """Shared persistent authentication store."""
+    settings = get_settings()
+    return AuthService(
+        database_path=settings.auth_database_path,
+        session_ttl_seconds=settings.auth_session_ttl_seconds,
+    )
+
+
+def get_current_user(
+    request: Request,
+    auth_service: AuthService = Depends(get_auth_service),
+) -> AuthenticatedUser:
+    """Require a valid HttpOnly auth cookie."""
+    token = request.cookies.get("burraq_session")
+    user = auth_service.get_user_for_session(token) if token else None
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in to continue.")
+    return user
 
 
 def enforce_rate_limit(

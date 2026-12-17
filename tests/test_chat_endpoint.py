@@ -265,8 +265,15 @@ def test_expected_api_endpoints_exist() -> None:
     paths = set(app.openapi()["paths"])
 
     assert paths == {
+        "/auth/register",
+        "/auth/login",
+        "/auth/me",
+        "/auth/logout",
+        "/auth/google/start",
+        "/auth/google/callback",
         "/session/parse-resume",
         "/session/start",
+        "/interview/start",
         "/chat",
         "/session/evaluate",
     }
